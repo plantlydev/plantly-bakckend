@@ -22,12 +22,14 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 import project.plantly.DatabaseCleanup;
+import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProvider;
 import project.plantly.domain.auth.social.rejoin.RejoinRestriction;
@@ -93,6 +95,11 @@ class GoogleOAuth2LoginFlowTest {
     // 연동 해제(탈퇴) 호출. 이 테스트는 쓰지 않지만, 소셜 흐름 테스트끼리 MockitoBean 구성을 맞춰 컨텍스트를 공유한다.
     @MockitoBean
     private SocialTokenRevoker tokenRevoker;
+
+    // 감사 기록기 스파이. 탈퇴 실패 롤백 테스트(WithdrawalFlowTest)만 스텁을 건다 — 이 테스트는 실제 동작 그대로 쓰지만,
+    // 소셜 흐름 테스트끼리 구성을 맞춰 컨텍스트를 공유한다.
+    @MockitoSpyBean
+    private AuditRecorder auditRecorder;
 
     @BeforeEach
     void stubGoogle() {

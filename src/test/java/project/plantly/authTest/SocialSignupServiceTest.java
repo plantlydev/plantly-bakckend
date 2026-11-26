@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProfile;
 import project.plantly.domain.auth.social.SocialProvider;
@@ -59,6 +60,8 @@ class SocialSignupServiceTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private RejoinRestriction rejoinRestriction;
+    @Mock
+    private AuditRecorder auditRecorder;
 
     private SocialSignupService service;
 
@@ -70,7 +73,7 @@ class SocialSignupServiceTest {
                 ConsentType.PRIVACY_COLLECTION, "v3",
                 ConsentType.MARKETING, "v1"));
         service = new SocialSignupService(userRepository, socialAccountRepository, userConsentRepository,
-                consentProperties, passwordEncoder, rejoinRestriction);
+                consentProperties, passwordEncoder, rejoinRestriction, auditRecorder);
     }
 
     @Test

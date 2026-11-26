@@ -19,11 +19,20 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.util.UriComponentsBuilder;
 import project.plantly.DatabaseCleanup;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditActorType;
+import project.plantly.domain.audit.AuditLog;
+import project.plantly.domain.audit.AuditLogRepository;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditResult;
+import project.plantly.domain.audit.AuditRetentionClass;
+import project.plantly.domain.audit.AuditTargetType;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProfile;
 import project.plantly.domain.auth.social.SocialProvider;
@@ -81,6 +90,9 @@ class NaverSocialSignupFlowTest {
     @Autowired
     private DatabaseCleanup databaseCleanup;
 
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
     @MockitoBean
     private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenResponseClient;
     @MockitoBean
@@ -89,6 +101,11 @@ class NaverSocialSignupFlowTest {
     // 연동 해제(탈퇴) 호출. 이 테스트는 쓰지 않지만, 소셜 흐름 테스트끼리 MockitoBean 구성을 맞춰 컨텍스트를 공유한다.
     @MockitoBean
     private SocialTokenRevoker tokenRevoker;
+
+    // 감사 기록기 스파이. 탈퇴 실패 롤백 테스트(WithdrawalFlowTest)만 스텁을 건다 — 이 테스트는 실제 동작 그대로 쓰지만,
+    // 소셜 흐름 테스트끼리 구성을 맞춰 컨텍스트를 공유한다.
+    @MockitoSpyBean
+    private AuditRecorder auditRecorder;
 
     @BeforeEach
     void stubNaver() {
@@ -189,11 +206,27 @@ class NaverSocialSignupFlowTest {
         assertNotLoggedIn(session);
         assertThat(session.getAttribute(PendingSocialSignupStore.SESSION_ATTRIBUTE)).isNull();
 
+        // 감사: SIGNUP 1행 — 가입은 로그인 전이라 행위자는 익명, 대상이 새 회원. 이메일·이름은 어디에도 없다.
+        assertThat(auditRows()).singleElement().satisfies(row -> {
+            assertThat(row.getAction()).isEqualTo(AuditAction.SIGNUP);
+            assertThat(row.getResult()).isEqualTo(AuditResult.SUCCESS);
+            assertThat(row.getActorType()).isEqualTo(AuditActorType.ANONYMOUS);
+            assertThat(row.getActorUserId()).isNull();
+            assertThat(row.getTargetType()).isEqualTo(AuditTargetType.USER);
+            assertThat(row.getTargetId()).isEqualTo(user.getId());
+            assertThat(row.getRetentionClass()).isEqualTo(AuditRetentionClass.MEMBER);
+            assertThat(row.getDetail()).isNull();
+            assertThat(row.getIp()).isEqualTo("127.0.0.1");
+            assertThat(String.join("|", String.valueOf(row.getErrorCode()), row.getIp(), String.valueOf(row.getDetail())))
+                    .doesNotContain(EMAIL).doesNotContain("홍길동").doesNotContain(NAVER_ID);
+        });
+
         // 재인가: 이번엔 연결된 회원이라 로그인된다.
         loginWithNaver(session).andExpect(redirectedUrl(FRONT + "/"));
         mockMvc.perform(get("/api/v1/users/me").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value(EMAIL));
+        assertThat(auditRows()).extracting(AuditLog::getAction).containsExactly(AuditAction.SIGNUP, AuditAction.LOGIN);
     }
 
     @Test
@@ -221,6 +254,8 @@ class NaverSocialSignupFlowTest {
         assertThat(socialAccountRepository.count()).isZero();
         assertThat(userConsentRepository.count()).isZero();
         assertThat(session.getAttribute(PendingSocialSignupStore.SESSION_ATTRIBUTE)).isNotNull();
+        // 가입이 롤백됐으므로 감사 행도 없다.
+        assertThat(auditRows()).isEmpty();
     }
 
     @Test
@@ -322,6 +357,12 @@ class NaverSocialSignupFlowTest {
             body.put("name", name);
         }
         return objectMapper.writeValueAsString(body);
+    }
+
+    private List<AuditLog> auditRows() {
+        return auditLogRepository.findAll().stream()
+                .sorted((a, b) -> Long.compare(a.getId(), b.getId()))
+                .toList();
     }
 
     private static void assertNotLoggedIn(MockHttpSession session) {

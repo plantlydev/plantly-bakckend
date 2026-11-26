@@ -20,11 +20,20 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 import project.plantly.DatabaseCleanup;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditActorType;
+import project.plantly.domain.audit.AuditEntry;
+import project.plantly.domain.audit.AuditLog;
+import project.plantly.domain.audit.AuditLogRepository;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditResult;
+import project.plantly.domain.audit.AuditRetentionClass;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProvider;
 import project.plantly.domain.auth.social.rejoin.RejoinRestriction;
@@ -38,6 +47,7 @@ import project.plantly.global.security.oauth2.SocialTokenRevoker;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -48,7 +58,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -79,6 +91,9 @@ class NaverOAuth2LoginFlowTest {
     @Autowired
     private RejoinRestriction rejoinRestriction;
 
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
     @MockitoBean
     private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenResponseClient;
 
@@ -88,6 +103,11 @@ class NaverOAuth2LoginFlowTest {
     // 연동 해제(탈퇴) 호출. 이 테스트는 쓰지 않지만, 소셜 흐름 테스트끼리 MockitoBean 구성을 맞춰 컨텍스트를 공유한다.
     @MockitoBean
     private SocialTokenRevoker tokenRevoker;
+
+    // 감사 기록기 스파이. 탈퇴 실패 롤백 테스트(WithdrawalFlowTest)만 스텁을 건다 — 이 테스트는 실제 동작 그대로 쓰지만,
+    // 소셜 흐름 테스트끼리 구성을 맞춰 컨텍스트를 공유한다.
+    @MockitoSpyBean
+    private AuditRecorder auditRecorder;
 
     @BeforeEach
     void stubNaver() {
@@ -144,6 +164,18 @@ class NaverOAuth2LoginFlowTest {
         mockMvc.perform(get("/api/v1/users/me").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value(EMAIL));
+
+        // 감사: LOGIN 1행 — 회원·MEMBER 분류·대상 없음·요청 IP.
+        assertThat(auditRows()).singleElement().satisfies(row -> {
+            assertThat(row.getAction()).isEqualTo(AuditAction.LOGIN);
+            assertThat(row.getResult()).isEqualTo(AuditResult.SUCCESS);
+            assertThat(row.getActorType()).isEqualTo(AuditActorType.USER);
+            assertThat(row.getActorUserId()).isEqualTo(user.getId());
+            assertThat(row.getRetentionClass()).isEqualTo(AuditRetentionClass.MEMBER);
+            assertThat(row.getTargetType()).isNull();
+            assertThat(row.getDetail()).isNull();
+            assertThat(row.getIp()).isEqualTo("127.0.0.1");
+        });
     }
 
     @Test
@@ -163,6 +195,14 @@ class NaverOAuth2LoginFlowTest {
                 .extracting(Object::toString).containsExactly("ROLE_ADMIN");
         mockMvc.perform(get("/api/v1/admin/users").session(authorization.session()))
                 .andExpect(status().isOk());
+
+        // 감사: 관리자 로그인은 ADMIN 분류(뒤의 관리자 회원 목록 조회 행은 2단계 소관).
+        assertThat(auditRows()).filteredOn(row -> row.getAction() == AuditAction.LOGIN).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getActorType()).isEqualTo(AuditActorType.ADMIN);
+                    assertThat(row.getActorUserId()).isEqualTo(admin.getId());
+                    assertThat(row.getRetentionClass()).isEqualTo(AuditRetentionClass.ADMIN);
+                });
     }
 
     @Test
@@ -205,6 +245,7 @@ class NaverOAuth2LoginFlowTest {
         assertNotLoggedIn(authorization.session());
         // 회원과 연결이 실제로 있는 계정이라 제공자 연결은 끊지 않는다.
         verify(tokenRevoker, never()).revoke(any(), any());
+        assertRejectedRow("ACCOUNT_SUSPENDED");
     }
 
     @Test
@@ -220,6 +261,7 @@ class NaverOAuth2LoginFlowTest {
         assertThat(socialAccountRepository.count()).isZero();
         // 회원이 생기지 않으니 동의 화면에서 생긴 제공자 연결을 방금 받은 토큰으로 끊는다.
         verify(tokenRevoker).revoke(eq(SocialProvider.NAVER), any());
+        assertRejectedRow("EMAIL_IN_USE");
     }
 
     @Test
@@ -236,6 +278,7 @@ class NaverOAuth2LoginFlowTest {
         verify(tokenRevoker).revoke(eq(SocialProvider.NAVER),
                 argThat(client -> NAVER_ID.equals(client.getPrincipalName())
                         && client.getAccessToken().getTokenValue() != null));
+        assertRejectedRow("REJOIN_RESTRICTED");
     }
 
     @Test
@@ -247,6 +290,8 @@ class NaverOAuth2LoginFlowTest {
         assertNotLoggedIn(authorization.session());
         assertThat(userRepository.count()).isZero();
         verify(tokenRevoker, never()).revoke(any(), any());
+        // 가입 필요는 정상 흐름이라 감사 행이 없다.
+        assertThat(auditRows()).isEmpty();
     }
 
     @Test
@@ -263,6 +308,8 @@ class NaverOAuth2LoginFlowTest {
 
         verify(tokenResponseClient, never()).getTokenResponse(any());
         assertNotLoggedIn(authorization.session());
+        // 사용자 취소(access_denied)는 거절로 남기지 않는다.
+        assertThat(auditRows()).isEmpty();
     }
 
     @Test
@@ -273,6 +320,7 @@ class NaverOAuth2LoginFlowTest {
 
         Authorization authorization = startAuthorization();
         callback(authorization).andExpect(redirectedUrl(FRONT + "/login?error=SOCIAL_LOGIN_FAILED"));
+        assertRejectedRow("SOCIAL_LOGIN_FAILED");
     }
 
     @Test
@@ -285,6 +333,51 @@ class NaverOAuth2LoginFlowTest {
                         .param("state", "forged-state")
                         .session(authorization.session()))
                 .andExpect(redirectedUrl(FRONT + "/login?error=SOCIAL_LOGIN_FAILED"));
+        assertRejectedRow("SOCIAL_LOGIN_FAILED");
+    }
+
+    @Test
+    @DisplayName("로그아웃은 LOGOUT 1행(로그아웃 직전의 회원), 로그인하지 않은 로그아웃은 행이 없다")
+    void logout_recordsOnlyWhenLoggedIn() throws Exception {
+        User user = userRepository.save(User.create(EMAIL, "encoded", "홍길동", null));
+        socialAccountRepository.save(SocialAccount.link(user.getId(), SocialProvider.NAVER, NAVER_ID, EMAIL));
+        Authorization authorization = startAuthorization();
+        callback(authorization).andExpect(redirectedUrl(FRONT + "/"));
+
+        mockMvc.perform(post("/api/v1/auth/logout").with(csrf()).session(authorization.session()))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/logout").with(csrf()))
+                .andExpect(status().isOk());
+
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).extracting(AuditLog::getAction).containsExactly(AuditAction.LOGIN, AuditAction.LOGOUT);
+        assertThat(rows.get(1)).satisfies(row -> {
+            assertThat(row.getActorType()).isEqualTo(AuditActorType.USER);
+            assertThat(row.getActorUserId()).isEqualTo(user.getId());
+            assertThat(row.getResult()).isEqualTo(AuditResult.SUCCESS);
+        });
+    }
+
+    @Test
+    @DisplayName("감사 기록 조립이 실패해도(IP 46자) 로그인은 그대로 성공한다 — fail-open, 행 없음")
+    void auditAssemblyFailure_doesNotBreakLogin() throws Exception {
+        User user = userRepository.save(User.create(EMAIL, "encoded", "홍길동", null));
+        socialAccountRepository.save(SocialAccount.link(user.getId(), SocialProvider.NAVER, NAVER_ID, EMAIL));
+        Authorization authorization = startAuthorization();
+
+        mockMvc.perform(get("/login/oauth2/code/naver")
+                        .param("code", "test-code")
+                        .param("state", authorization.state())
+                        .session(authorization.session())
+                        .with(request -> {
+                            request.setRemoteAddr("9".repeat(AuditEntry.IP_MAX_LENGTH + 1));
+                            return request;
+                        }))
+                .andExpect(redirectedUrl(FRONT + "/"));
+
+        assertThat(authorization.session()
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNotNull();
+        assertThat(auditRows()).isEmpty();
     }
 
     @Test
@@ -326,6 +419,26 @@ class NaverOAuth2LoginFlowTest {
     private static String param(UriComponents uri, String name) {
         String value = uri.getQueryParams().getFirst(name);
         return value == null ? null : URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private List<AuditLog> auditRows() {
+        return auditLogRepository.findAll().stream()
+                .sorted((a, b) -> Long.compare(a.getId(), b.getId()))
+                .toList();
+    }
+
+    // 로그인 거절 1행: 익명·MEMBER 분류·대상 없음·error_code·제공자 detail.
+    private void assertRejectedRow(String errorCode) {
+        assertThat(auditRows()).singleElement().satisfies(row -> {
+            assertThat(row.getAction()).isEqualTo(AuditAction.LOGIN_REJECTED);
+            assertThat(row.getResult()).isEqualTo(AuditResult.FAILURE);
+            assertThat(row.getErrorCode()).isEqualTo(errorCode);
+            assertThat(row.getActorType()).isEqualTo(AuditActorType.ANONYMOUS);
+            assertThat(row.getActorUserId()).isNull();
+            assertThat(row.getRetentionClass()).isEqualTo(AuditRetentionClass.MEMBER);
+            assertThat(row.getTargetType()).isNull();
+            assertThat(row.getDetail()).isEqualTo("provider=NAVER");
+        });
     }
 
     private static void assertNotLoggedIn(MockHttpSession session) {

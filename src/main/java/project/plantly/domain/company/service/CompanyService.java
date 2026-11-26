@@ -56,7 +56,7 @@ public class CompanyService {
     // 회원 데이터 쓰기 입구 — 탈퇴와 겹친 등록을 막는다.
     private final ActiveUserGuard activeUserGuard;
 
-    // 감사 로그. 관리자 등록을 같은 트랜잭션에서 남긴다(기록이 실패하면 등록도 롤백된다).
+    // 감사 로그. 관리자·자가 등록을 같은 트랜잭션에서 남긴다(기록이 실패하면 등록도 롤백된다).
     private final AuditRecorder auditRecorder;
 
     // 유저 자가등록: 선행 인증을 소비해 신원 3종을 채우고, 등록 즉시 소유자 = 본인 + 사업자 인증 완료 상태가 된다.
@@ -95,6 +95,7 @@ public class CompanyService {
         // 자가등록자 = OWNER. 관리자 등록(createByAdmin)은 소유자 미연동이라 멤버를 만들지 않는다.
         // 소유의 단일 진실원(SSOT) — Company 는 소유자를 직접 참조하지 않고 이 멤버십으로만 표현한다.
         companyMemberRepository.save(CompanyMember.owner(companyId, userId));
+        auditRecorder.record(AuditAction.COMPANY_CREATE, AuditTarget.company(companyId));
         return companyId;
     }
 

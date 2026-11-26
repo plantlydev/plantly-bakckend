@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
+import project.plantly.domain.audit.AuthEventAuditor;
 import project.plantly.global.security.oauth2.WithdrawalReauthStore.WithdrawalReauth;
 
 import java.io.IOException;
@@ -18,19 +19,23 @@ import java.util.Optional;
 //
 // 단, 이 콜백이 탈퇴 전용 인가 요청(WithdrawalAuthorization)에서 왔으면 로그인이 아니라 탈퇴 본인 확인이다
 // → WithdrawalReauthHandler. 세션에 탈퇴 의도가 있다는 것만으로는 탈퇴로 처리하지 않는다.
+// 감사: 일반 로그인만 LOGIN 으로 남긴다. 탈퇴 본인 확인은 로그인이 아니라 WithdrawalReauthHandler 가 따로 남긴다.
 @Component
 public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final WithdrawalReauthStore withdrawalReauthStore;
     private final WithdrawalReauthHandler withdrawalReauthHandler;
+    private final AuthEventAuditor authEventAuditor;
 
     public OAuth2LoginSuccessHandler(@Value("${app.frontend.base-url}") String frontendBaseUrl,
                                      WithdrawalReauthStore withdrawalReauthStore,
-                                     WithdrawalReauthHandler withdrawalReauthHandler) {
+                                     WithdrawalReauthHandler withdrawalReauthHandler,
+                                     AuthEventAuditor authEventAuditor) {
         super(frontendBaseUrl + "/");
         setAlwaysUseDefaultTargetUrl(true);
         this.withdrawalReauthStore = withdrawalReauthStore;
         this.withdrawalReauthHandler = withdrawalReauthHandler;
+        this.authEventAuditor = authEventAuditor;
     }
 
     @Override
@@ -42,6 +47,7 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
             withdrawalReauthHandler.onSuccess(request, response, authentication, reauth.orElse(null));
             return;
         }
+        authEventAuditor.login(request, authentication);
         super.onAuthenticationSuccess(request, response, authentication);
     }
 }

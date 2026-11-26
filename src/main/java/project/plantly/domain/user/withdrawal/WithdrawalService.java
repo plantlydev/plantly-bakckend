@@ -4,6 +4,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProvider;
 import project.plantly.domain.auth.social.rejoin.RejoinRestriction;
@@ -63,6 +66,9 @@ public class WithdrawalService {
     private final CompanyFavoriteRepository favoriteRepository;
     private final CompanyVerificationRepository verificationRepository;
     private final CompanyVerificationAttemptRepository verificationAttemptRepository;
+    // 감사 로그. 탈퇴 성공(WITHDRAWAL)을 같은 트랜잭션에서 남긴다 — 탈퇴가 롤백되면 이 행도 없다.
+    // 실패 기록은 호출부(WithdrawalReauthHandler)가 롤백이 끝난 뒤 트랜잭션 밖에서 독립 기록으로 남긴다.
+    private final AuditRecorder auditRecorder;
 
     @Transactional
     public WithdrawalResult withdraw(Long userId) {
@@ -97,6 +103,7 @@ public class WithdrawalService {
 
         // 4) 회원 익명화 — 행은 남기고 개인정보만 지운다.
         user.withdraw(LocalDateTime.now());
+        auditRecorder.record(AuditAction.WITHDRAWAL, AuditTarget.user(userId));
 
         log.info("회원 탈퇴 userId={} 삭제한 소유 회사={}건 소셜 연결={}건", userId, ownedCompanyIds.size(), accounts.size());
         return new WithdrawalResult(ownedCompanyIds.size(),

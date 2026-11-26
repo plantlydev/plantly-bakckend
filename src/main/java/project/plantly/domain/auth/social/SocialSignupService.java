@@ -5,6 +5,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.auth.social.exception.SocialSignupErrorCode;
 import project.plantly.domain.auth.social.rejoin.RejoinRestriction;
 import project.plantly.domain.auth.social.repository.SocialAccountRepository;
@@ -36,6 +39,8 @@ public class SocialSignupService {
     private final ConsentProperties consentProperties;
     private final PasswordEncoder passwordEncoder;
     private final RejoinRestriction rejoinRestriction;
+    // 감사 로그. 가입(SIGNUP)을 같은 트랜잭션에서 남긴다. 가입은 로그인 전이라 행위자는 익명, 대상이 새 회원이다.
+    private final AuditRecorder auditRecorder;
 
     // 가입 화면에 보여 줄 동의 항목(표시 순서 = ConsentType 선언 순서).
     public List<ConsentTerm> consentTerms() {
@@ -78,6 +83,7 @@ public class SocialSignupService {
         userConsentRepository.saveAll(Arrays.stream(ConsentType.values())
                 .map(type -> UserConsent.record(userId, type, consentProperties.versionOf(type), agreed.contains(type)))
                 .toList());
+        auditRecorder.record(AuditAction.SIGNUP, AuditTarget.user(userId));
         return user;
     }
 

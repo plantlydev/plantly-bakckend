@@ -3,6 +3,9 @@ package project.plantly.domain.company.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.user.ActiveUserGuard;
 import project.plantly.domain.company.entity.Company;
 import project.plantly.domain.company.entity.CompanyVerification;
@@ -44,6 +47,8 @@ public class CompanyVerificationWriter {
     // 이 컴포넌트가 인증 흐름의 DB 접근을 전담하는 자리라 여기서 함께 다룬다.
     private final CompanyMemberRepository companyMemberRepository;
     private final CompanySearchDocumentWriter searchDocumentWriter;
+    // 감사 로그. 재인증 반영(BUSINESS_REVERIFY)을 같은 트랜잭션에서 남긴다(기록이 실패하면 반영도 롤백된다).
+    private final AuditRecorder auditRecorder;
 
     /**
      * 사용자 시도 1건의 자리를 일일 한도 안에서 예약한다. 국세청을 부르기 <b>전에</b> 불러야 한다.
@@ -226,6 +231,7 @@ public class CompanyVerificationWriter {
                 .ifPresent(verification -> verification.reverify(ceoName, businessStartDate, now));
 
         searchDocumentWriter.write(companyId);
+        auditRecorder.record(AuditAction.BUSINESS_REVERIFY, AuditTarget.company(companyId));
         return now;
     }
 
