@@ -13,6 +13,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.domain.user.ActiveUserGuard;
 import project.plantly.domain.user.User;
 import project.plantly.domain.user.dto.response.AdminUserListResponse;
@@ -56,6 +57,9 @@ public class UserServiceTest {
 
     @Mock
     private ActiveUserGuard activeUserGuard;
+
+    @Mock
+    private AuditRecorder auditRecorder;
 
     @InjectMocks
     private UserService userService;
@@ -223,13 +227,13 @@ public class UserServiceTest {
         PageRequest pageable = PageRequest.of(0, 2);
 
         AdminUserListResponse user1 = new AdminUserListResponse(
-                "a@example.com", "회원A", "01011111111",
+                1L, "a@example.com", "회원A", "01011111111",
                 LocalDateTime.of(2026, 1, 2, 0, 0),
                 UserRole.MEMBER, UserStatus.ACTIVE
         );
 
         AdminUserListResponse user2 = new AdminUserListResponse(
-                "b@example.com", "회원B", "01022222222",
+                2L, "b@example.com", "회원B", "01022222222",
                 LocalDateTime.of(2026, 1, 1, 0, 0),
                 UserRole.MEMBER, UserStatus.ACTIVE
         );

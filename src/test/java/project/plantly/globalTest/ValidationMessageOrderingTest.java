@@ -34,6 +34,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,6 +54,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(ValidationMessageOrderingTest.OrderingProbeController.class)
 @DisplayName("검증 실패 응답 - 위반 전부를 폼 순서로 내려보낸다")
 class ValidationMessageOrderingTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @Autowired
     private WebApplicationContext context;

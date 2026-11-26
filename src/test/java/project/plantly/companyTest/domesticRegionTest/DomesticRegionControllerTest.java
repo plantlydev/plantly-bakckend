@@ -36,6 +36,7 @@ import project.plantly.domain.user.enums.UserStatus;
 import project.plantly.global.security.UserPrincipal;
 
 import java.util.List;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -54,6 +55,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)   // REST Docs: 스니펫 생성 컨텍스트 제공
 @Import(DomesticRegionControllerTest.MethodSecurityTestConfig.class)
 public class DomesticRegionControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @TestConfiguration
     @EnableMethodSecurity

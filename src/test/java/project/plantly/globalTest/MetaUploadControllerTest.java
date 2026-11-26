@@ -21,6 +21,8 @@ import project.plantly.domain.upload.storage.StorageProperties;
 import project.plantly.global.meta.MetaUploadController;
 
 import java.util.Arrays;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.documentationConfiguration;
@@ -46,6 +48,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)
 @DisplayName("업로드 제약 조회 API")
 class MetaUploadControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     // 기본값(10MB)과 다른 값. "설정을 따라온다"를 이 차이로 확인한다.
     private static final long CONFIGURED_BYTES = 3 * 1024 * 1024;

@@ -22,6 +22,9 @@ import project.plantly.domain.company.repository.OwnedCompanyCardRepository;
 import project.plantly.domain.company.repository.ShowcaseCardRepository;
 import project.plantly.domain.company.repository.ShowcaseCardRepository.ShowcaseRail;
 import project.plantly.domain.company.search.AdminCompanySearchCriteria;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.company.search.CompanySearchCriteria;
 import project.plantly.domain.company.search.CompanySearchRepository;
 import project.plantly.domain.company.search.dto.AdminCompanySummary;
@@ -54,6 +57,7 @@ public class CompanyQueryService {
     private final CompanyLikeRepository companyLikeRepository;
     private final CompanyFavoriteRepository companyFavoriteRepository;
     private final ShowcaseCardRepository showcaseCardRepository;
+    private final AuditRecorder auditRecorder;
 
     // 메인 화면 노출 자리 수. 상수가 아니라 설정값인 이유는 "자리를 늘린다"가 후보 초과에 대한
     // 가장 흔하고 가장 싼 대응이기 때문이다 — 코드 수정 없이 값만 바꿔 대응할 수 있어야 한다.
@@ -187,12 +191,17 @@ public class CompanyQueryService {
     }
 
     // 관리자 상세: 상태(삭제/미연동 등) 무관하게 전체를 본다. (권한 검증은 컨트롤러 @PreAuthorize 가 담당)
+    // 대표자명·담당자 연락처가 실리는 개인정보 조회라 감사 로그를 같은 트랜잭션에 남긴다. 기록이 실패하면 조회도 실패한다.
+    // 클래스의 readOnly 를 덮어 쓰기 트랜잭션으로 연다 — Postgres 는 readOnly 트랜잭션의 INSERT 를 거부한다(H2 는 통과시킨다).
+    @Transactional
     public CompanyDetailResponse getForAdmin(Long companyId) {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new BusinessException(CompanyErrorCode.COMPANY_NOT_FOUND));
 
         CompanyAggregate aggregate = aggregateLoader.load(company);
-        return CompanyDetailResponse.from(aggregate);
+        CompanyDetailResponse response = CompanyDetailResponse.from(aggregate);
+        auditRecorder.record(AuditAction.ADMIN_COMPANY_VIEW, AuditTarget.company(companyId));
+        return response;
     }
 
 }

@@ -5,7 +5,8 @@ import project.plantly.domain.user.enums.UserStatus;
 
 import java.time.LocalDateTime;
 
-public record AdminUserListResponse(String email,
+public record AdminUserListResponse(Long id,
+                                    String email,
                                     String name,
                                     String phone,
                                     LocalDateTime createdAt,

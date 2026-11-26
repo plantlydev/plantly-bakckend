@@ -17,6 +17,9 @@ import project.plantly.domain.company.policy.CompanyPolicyView;
 import project.plantly.domain.company.policy.CompanyRegistrationPolicy;
 import project.plantly.domain.company.repository.CompanyDraftRepository;
 import project.plantly.domain.company.repository.CompanyMemberRepository;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.company.repository.CompanyRepository;
 import project.plantly.domain.company.repository.CompanyVerificationRepository;
 import project.plantly.domain.company.search.CompanySearchDocumentWriter;
@@ -52,6 +55,9 @@ public class CompanyService {
 
     // 회원 데이터 쓰기 입구 — 탈퇴와 겹친 등록을 막는다.
     private final ActiveUserGuard activeUserGuard;
+
+    // 감사 로그. 관리자 등록을 같은 트랜잭션에서 남긴다(기록이 실패하면 등록도 롤백된다).
+    private final AuditRecorder auditRecorder;
 
     // 유저 자가등록: 선행 인증을 소비해 신원 3종을 채우고, 등록 즉시 소유자 = 본인 + 사업자 인증 완료 상태가 된다.
     // 컬렉션 한도는 등록 경로와 무관하게 하나다(CompanyConstraints). 폼이 같은 값을 제약 조회 API 로 받아
@@ -126,7 +132,9 @@ public class CompanyService {
                 request.website(), request.logoUrl(), request.coverImageUrl(),
                 request.introTitle(), request.content(), request.trlLevel(), request.videoUrl(), request.leadTime(), request.asInfo(), request.pricingType(), request.brandColor());
 
-        return persist(company, request);
+        Long companyId = persist(company, request);
+        auditRecorder.record(AuditAction.COMPANY_CREATE, AuditTarget.company(companyId));
+        return companyId;
     }
 
     // 공통 코어: 등록 정책 일괄 검증 후, 본체 INSERT(=id 확보) → 부속(자식/링크)을 같은 트랜잭션으로 저장한다.

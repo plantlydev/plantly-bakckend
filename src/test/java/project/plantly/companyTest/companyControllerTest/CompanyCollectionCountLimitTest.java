@@ -49,6 +49,7 @@ import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.clearInvocations;
@@ -74,6 +75,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(CompanyCollectionCountLimitTest.MethodSecurityTestConfig.class)
 @DisplayName("컬렉션 개수 상한: 모든 쓰기 경로에서 상한까지 통과, 상한+1 은 400")
 class CompanyCollectionCountLimitTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @TestConfiguration
     @EnableMethodSecurity

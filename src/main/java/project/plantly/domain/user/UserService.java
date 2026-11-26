@@ -7,6 +7,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditDetail;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.user.dto.request.SignUpRequest;
 import project.plantly.domain.user.dto.request.UpdateProfileRequest;
 import project.plantly.domain.user.dto.response.AdminUserListResponse;
@@ -26,6 +30,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final QUserRepository qUserRepository;
     private final ActiveUserGuard activeUserGuard;
+    private final AuditRecorder auditRecorder;
 
     //회원가입
     public void createUser (SignUpRequest request){
@@ -78,24 +83,35 @@ public class UserService {
 
     }
 
+    // 관리자의 회원 조회 2개는 개인정보 조회라 감사 로그를 같은 트랜잭션에 남긴다. 기록이 실패하면 조회도 실패한다.
+    // readOnly 가 아닌 쓰기 트랜잭션으로 연다 — Postgres 는 readOnly 트랜잭션의 INSERT 를 거부한다(H2 는 통과시킨다).
+
     //회원 상세 조회 - 관리자용
-    @Transactional(readOnly = true)
+    @Transactional
     public UserDetailResponse getUserDetailForAdmin (Long userId){
 
         User user = userRepository.findById(userId).orElseThrow(
                 () -> new BusinessException(UserErrorCode.USER_NOT_FOUND)
         );
 
-        return UserDetailResponse.from(user);
+        UserDetailResponse response = UserDetailResponse.from(user);
+        auditRecorder.record(AuditAction.ADMIN_USER_VIEW, AuditTarget.user(userId));
+        return response;
     }
 
     //회원 목록 조회 - 관리자용
-    @Transactional(readOnly = true)
+    // 이번 페이지에 실린 정보주체 id 를 응답 순서대로 detail 에 남긴다(빈 페이지면 "ids=").
+    // 페이지 크기는 spring.data.web.pageable.max-page-size=100 이 상한이라 AuditDetail 길이 상한 안에 든다.
+    @Transactional
     public PageResponse<AdminUserListResponse> getUserListForAdmin (Pageable pageable){
 
         Page<AdminUserListResponse> users = qUserRepository.getAdminUsers(pageable);
 
-        return PageResponse.of(users.getContent(), users.getTotalElements(), pageable);
+        PageResponse<AdminUserListResponse> response =
+                PageResponse.of(users.getContent(), users.getTotalElements(), pageable);
+        auditRecorder.record(AuditAction.ADMIN_USER_LIST_VIEW, AuditTarget.none(),
+                AuditDetail.subjectIds(users.getContent().stream().map(AdminUserListResponse::id).toList()));
+        return response;
     }
 
 }

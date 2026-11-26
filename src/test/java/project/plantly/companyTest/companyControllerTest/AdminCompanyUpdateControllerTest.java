@@ -38,6 +38,9 @@ import project.plantly.domain.user.User;
 import project.plantly.domain.user.enums.UserRole;
 import project.plantly.domain.user.enums.UserStatus;
 import project.plantly.global.security.UserPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
+import project.plantly.domain.audit.AccessDeniedAuditor;
+import project.plantly.global.exception.CommonErrorCode;
 
 
 import static org.mockito.ArgumentMatchers.any;
@@ -67,6 +70,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)
 @Import(AdminCompanyUpdateControllerTest.MethodSecurityTestConfig.class)
 public class AdminCompanyUpdateControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @TestConfiguration
     @EnableMethodSecurity
@@ -128,6 +135,9 @@ public class AdminCompanyUpdateControllerTest {
                 .andExpect(jsonPath("$.error").value("접근 권한이 없습니다."))
                 .andDo(document("admin-company-update-forbidden",
                         responseFields(CompanyApiDocs.errorResponseFields())));
+
+        // 거절은 GlobalExceptionHandler 에서 감사 기록으로 넘어간다(실제 행은 AdminAuditPostgresTest 가 본다).
+        verify(accessDeniedAuditor).record(any(HttpServletRequest.class), eq(CommonErrorCode.FORBIDDEN));
     }
 
     @Test

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.companyTest.support.CompanyFixture;
 import project.plantly.domain.company.dto.CompanyUpdateRequest;
 import project.plantly.domain.company.entity.Company;
@@ -49,6 +50,7 @@ class CompanyUpdateServiceTest {
     @Mock CompanyLinkWriter linkWriter;
     @Mock CompanySearchDocumentWriter searchDocumentWriter;
     @Mock CompanyVerificationRepository verificationRepository;
+    @Mock AuditRecorder auditRecorder;
 
     private static final long COMPANY_ID = 1L;
     private static final long OWNER_ID = 7L;
@@ -58,7 +60,7 @@ class CompanyUpdateServiceTest {
     @BeforeEach
     void setUp() {
         service = new CompanyUpdateService(companyRepository, companyMemberRepository,
-                verificationRepository, childWriter, linkWriter, searchDocumentWriter);
+                verificationRepository, childWriter, linkWriter, searchDocumentWriter, auditRecorder);
     }
 
     // 소유자 경로: 회사 로드 + 멤버(소유) 확인을 스텁하고, 대상 Company 를 돌려준다.
