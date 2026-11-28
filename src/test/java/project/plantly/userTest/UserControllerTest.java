@@ -46,6 +46,7 @@ import project.plantly.domain.user.dto.response.UserDetailResponse;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -80,6 +81,10 @@ import static org.springframework.restdocs.request.RequestDocumentation.queryPar
 @ExtendWith(RestDocumentationExtension.class)   // REST Docs: 스니펫 생성 컨텍스트 제공
 @Import(UserControllerTest.MethodSecurityTestConfig.class)
 public class UserControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     // @PreAuthorize 를 슬라이스 테스트에서 강제하기 위한 메서드 시큐리티 활성화
     @TestConfiguration
@@ -384,7 +389,7 @@ public class UserControllerTest {
     public void getUserListForAdmin_admin_success() throws Exception {
         //given
         AdminUserListResponse content = new AdminUserListResponse(
-                "target@example.com", "대상회원", "01099998888",
+                12L, "target@example.com", "대상회원", "01099998888",
                 LocalDateTime.of(2026, 1, 1, 0, 0),
                 UserRole.MEMBER, UserStatus.ACTIVE
         );
@@ -410,6 +415,7 @@ public class UserControllerTest {
                         ),
                         responseFields(
                                 fieldWithPath("success").type(BOOLEAN).description("요청 성공 여부 (true)"),
+                                fieldWithPath("data.content[].id").type(NUMBER).description("회원 id"),
                                 fieldWithPath("data.content[].email").type(STRING).description("이메일"),
                                 fieldWithPath("data.content[].name").type(STRING).description("이름"),
                                 fieldWithPath("data.content[].phone").type(STRING).optional().description("휴대폰 번호 (소셜 가입자는 null)"),

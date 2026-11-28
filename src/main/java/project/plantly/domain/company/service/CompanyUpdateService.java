@@ -4,6 +4,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditTarget;
 import project.plantly.domain.company.dto.AdminCompanyFlagsRequest;
 import project.plantly.domain.company.dto.CompanyCreateRequest;
 import project.plantly.domain.company.dto.CompanyCreateRequest.CertificationRequest;
@@ -36,6 +39,8 @@ public class CompanyUpdateService {
     private final CompanyChildWriter childWriter;
     private final CompanyLinkWriter linkWriter;
     private final CompanySearchDocumentWriter searchDocumentWriter;
+    // 감사 로그. 관리자·소유자 경로의 변경을 같은 트랜잭션에서 남긴다(기록이 실패하면 변경도 롤백된다).
+    private final AuditRecorder auditRecorder;
 
     // 컬렉션 개수 한도는 요청 DTO 의 @Size(CompanyConstraints 의 개수 상한) 가 모든 회사에 똑같이 건다.
     // 서비스 계층에서 다시 검사하는 정책은 없다(등급별 차등이 폐지되어 행위자·회사 무관하게 같은 한도다).
@@ -43,7 +48,7 @@ public class CompanyUpdateService {
     // ===== 기본 정보 부분 수정 =====
 
     public void updateBasicInfoByUser(Long companyId, Long userId, CompanyUpdateRequest request) {
-        mutateOwned(companyId, userId,
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId,
                 company -> {
                     assertVerifiedIdentityUnchanged(company, request);
                     company.updateBasicInfo(
@@ -76,11 +81,11 @@ public class CompanyUpdateService {
     // 경로를 하나로 유지하려고 mutateOwned/mutateAsAdmin 을 그대로 태운다(도큐먼트 재생성은 멱등).
 
     public void changeVisibilityByUser(Long companyId, Long userId, CompanyVisibility visibility) {
-        mutateOwned(companyId, userId, company -> company.changeVisibility(visibility));
+        mutateOwned(AuditAction.COMPANY_VISIBILITY_CHANGE, companyId, userId, company -> company.changeVisibility(visibility));
     }
 
     public void changeVisibilityByAdmin(Long companyId, CompanyVisibility visibility) {
-        mutateAsAdmin(companyId, company -> company.changeVisibility(visibility));
+        mutateAsAdmin(AuditAction.COMPANY_VISIBILITY_CHANGE, companyId, company -> company.changeVisibility(visibility));
     }
 
     // ===== 소프트 삭제 / 복구 =====
@@ -101,6 +106,8 @@ public class CompanyUpdateService {
         assertMember(companyId, userId);
         company.delete();
         searchDocumentWriter.write(companyId);
+        // 실제로 지웠을 때만 남긴다 — 위의 멱등 성공 분기(이미 삭제됨)는 행이 없다.
+        auditRecorder.record(AuditAction.COMPANY_DELETE, AuditTarget.company(companyId));
     }
 
     // 소유자 회원 탈퇴(WithdrawalService 전용). 소유자 삭제와 같은 회사 행 락·소유 검증 위에서, 회사에 남은 개인정보를 지운다.
@@ -109,18 +116,25 @@ public class CompanyUpdateService {
     //  - 이미 삭제된 회사도 같은 처리를 받는다. 소유자가 먼저 지워 둔 회사에도 대표자명·연락처가 남아 있고, 검색 도큐먼트도
     //    (조회 때 걸러질 뿐) 옛 대표자명을 들고 있어서 재색인까지 해야 한다.
     // 관리자 복구는 막지 않는다 — 되살리면 익명 대표자명·연락처 없음·미인증 회사로 돌아온다.
+    // 감사: 탈퇴 시점에 살아 있던 회사만 COMPANY_DELETE 를 남긴다(행위자 = 탈퇴 회원, 탈퇴와 같은 트랜잭션).
+    // 탈퇴는 소유 연결을 지우므로 이 행이 없으면 회사 쪽에서 삭제 경위를 따라갈 수 없다. 이미 삭제돼 있던 회사는
+    // 익명화만 받고 행을 남기지 않는다(삭제 행이 두 번 생기지 않게).
     public void deleteForOwnerWithdrawal(Long companyId, Long userId, String anonymizedCeoName) {
         Company company = loadCompany(companyId);
         if (!isMember(companyId, userId)) {
             throw new BusinessException(CompanyErrorCode.COMPANY_NOT_FOUND);
         }
+        boolean wasLive = !company.isDeleted();
         company.anonymizeForOwnerWithdrawal(anonymizedCeoName);
         childWriter.deleteContacts(company);
         searchDocumentWriter.write(companyId);
+        if (wasLive) {
+            auditRecorder.record(AuditAction.COMPANY_DELETE, AuditTarget.company(companyId));
+        }
     }
 
     public void deleteByAdmin(Long companyId) {
-        mutateAsAdmin(companyId, Company::delete);
+        mutateAsAdmin(AuditAction.COMPANY_DELETE, companyId, Company::delete);
     }
 
     // 복구는 활성 상태로 되돌리므로 사업자번호 활성 유니크(부분 인덱스)를 다시 지켜야 한다.
@@ -143,53 +157,54 @@ public class CompanyUpdateService {
             throw new BusinessException(CompanyErrorCode.BUSINESS_NUMBER_TAKEN);
         }
         searchDocumentWriter.write(companyId);
+        auditRecorder.record(AuditAction.COMPANY_RESTORE, AuditTarget.company(companyId));
     }
 
     // ===== 컬렉션 전체 교체 =====
     // 각 메서드는 해당 컬렉션만 통째로 새 리스트로 교체한다(빈 리스트 = 전부 비우기).
 
     public void replaceTagsByUser(Long companyId, Long userId, List<String> tagNames) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceTags(company, tagNames));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceTags(company, tagNames));
     }
 
     public void replaceMaterialsByUser(Long companyId, Long userId, List<String> materialNames) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceMaterials(company, materialNames));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceMaterials(company, materialNames));
     }
 
     public void replaceEquipmentByUser(Long companyId, Long userId, List<String> equipmentNames) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceEquipment(company, equipmentNames));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceEquipment(company, equipmentNames));
     }
 
     public void replaceGalleryImagesByUser(Long companyId, Long userId, List<CompanyCreateRequest.ImageRequest> images) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceGalleryImages(company, images));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceGalleryImages(company, images));
     }
 
     public void replaceContactsByUser(Long companyId, Long userId, List<CompanyCreateRequest.ContactRequest> contacts) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceContacts(company, contacts));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceContacts(company, contacts));
     }
 
     public void replaceReferencesByUser(Long companyId, Long userId, List<CompanyCreateRequest.ReferenceRequest> references) {
-        mutateOwned(companyId, userId, company -> childWriter.replaceReferences(company, references));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> childWriter.replaceReferences(company, references));
     }
 
     public void replaceCategoriesByUser(Long companyId, Long userId, List<Long> categoryIds) {
-        mutateOwned(companyId, userId, company -> linkWriter.replaceCategories(company, categoryIds));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> linkWriter.replaceCategories(company, categoryIds));
     }
 
     public void replaceIndustriesByUser(Long companyId, Long userId, List<Long> industryIds) {
-        mutateOwned(companyId, userId, company -> linkWriter.replaceIndustries(company, industryIds));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> linkWriter.replaceIndustries(company, industryIds));
     }
 
     public void replaceCertificationsByUser(Long companyId, Long userId, List<CertificationRequest> certifications) {
-        mutateOwned(companyId, userId, company -> linkWriter.replaceCertifications(company, certifications));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> linkWriter.replaceCertifications(company, certifications));
     }
 
     public void replaceCountriesByUser(Long companyId, Long userId, List<Long> countryIds) {
-        mutateOwned(companyId, userId, company -> linkWriter.replaceCountries(company, countryIds));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> linkWriter.replaceCountries(company, countryIds));
     }
 
     public void replaceRegionsByUser(Long companyId, Long userId, List<Long> domesticRegionIds) {
-        mutateOwned(companyId, userId, company -> linkWriter.replaceRegions(company, domesticRegionIds));
+        mutateOwned(AuditAction.COMPANY_UPDATE, companyId, userId, company -> linkWriter.replaceRegions(company, domesticRegionIds));
     }
 
     // ===== 관리자 경로 =====
@@ -199,7 +214,7 @@ public class CompanyUpdateService {
     // 관리자에게도 같은 가드를 적용한다. 관리자가 값을 고쳐야 한다면 인증을 먼저 회수하고 고치면 된다 —
     // 그래야 "businessVerified=true 인 회사의 대표자명·개업일자는 국세청 검증본"이라는 불변식이 예외 없이 유지된다.
     public void updateBasicInfoByAdmin(Long companyId, CompanyUpdateRequest request) {
-        mutateAsAdmin(companyId,
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId,
                 company -> {
                     assertVerifiedIdentityUnchanged(company, request);
                     company.updateBasicInfo(
@@ -223,50 +238,52 @@ public class CompanyUpdateService {
         company.revokeBusinessVerification();
         verificationRepository.findByCompanyId(companyId)
                 .ifPresent(verification -> verification.revoke(reason, LocalDateTime.now()));
+        // 회수 사유는 감사 로그에 넣지 않는다 — 자유 입력이라 개인정보가 섞일 수 있고, 사유는 인증 레코드에 남는다.
+        auditRecorder.record(AuditAction.COMPANY_VERIFICATION_REVOKE, AuditTarget.company(companyId));
     }
 
     public void replaceTagsByAdmin(Long companyId, List<String> tagNames) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceTags(company, tagNames));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceTags(company, tagNames));
     }
 
     public void replaceMaterialsByAdmin(Long companyId, List<String> materialNames) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceMaterials(company, materialNames));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceMaterials(company, materialNames));
     }
 
     public void replaceEquipmentByAdmin(Long companyId, List<String> equipmentNames) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceEquipment(company, equipmentNames));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceEquipment(company, equipmentNames));
     }
 
     public void replaceGalleryImagesByAdmin(Long companyId, List<CompanyCreateRequest.ImageRequest> images) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceGalleryImages(company, images));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceGalleryImages(company, images));
     }
 
     public void replaceContactsByAdmin(Long companyId, List<CompanyCreateRequest.ContactRequest> contacts) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceContacts(company, contacts));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceContacts(company, contacts));
     }
 
     public void replaceReferencesByAdmin(Long companyId, List<CompanyCreateRequest.ReferenceRequest> references) {
-        mutateAsAdmin(companyId, company -> childWriter.replaceReferences(company, references));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> childWriter.replaceReferences(company, references));
     }
 
     public void replaceCategoriesByAdmin(Long companyId, List<Long> categoryIds) {
-        mutateAsAdmin(companyId, company -> linkWriter.replaceCategories(company, categoryIds));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> linkWriter.replaceCategories(company, categoryIds));
     }
 
     public void replaceIndustriesByAdmin(Long companyId, List<Long> industryIds) {
-        mutateAsAdmin(companyId, company -> linkWriter.replaceIndustries(company, industryIds));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> linkWriter.replaceIndustries(company, industryIds));
     }
 
     public void replaceCertificationsByAdmin(Long companyId, List<CertificationRequest> certifications) {
-        mutateAsAdmin(companyId, company -> linkWriter.replaceCertifications(company, certifications));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> linkWriter.replaceCertifications(company, certifications));
     }
 
     public void replaceCountriesByAdmin(Long companyId, List<Long> countryIds) {
-        mutateAsAdmin(companyId, company -> linkWriter.replaceCountries(company, countryIds));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> linkWriter.replaceCountries(company, countryIds));
     }
 
     public void replaceRegionsByAdmin(Long companyId, List<Long> domesticRegionIds) {
-        mutateAsAdmin(companyId, company -> linkWriter.replaceRegions(company, domesticRegionIds));
+        mutateAsAdmin(AuditAction.COMPANY_UPDATE, companyId, company -> linkWriter.replaceRegions(company, domesticRegionIds));
     }
 
     // ===== 관리자 운영 플래그 조정 (인증/추천/스팟라이트) =====
@@ -284,23 +301,30 @@ public class CompanyUpdateService {
         if (request.spotlight() != null) {
             company.changeSpotlight(request.spotlight());
         }
+        // 세 필드가 전부 null 이어도 커밋된 요청이라 1행 남긴다(SUCCESS = 커밋. 실제 변경 여부는 보지 않는다).
+        auditRecorder.record(AuditAction.COMPANY_FLAGS_CHANGE, AuditTarget.company(companyId));
     }
 
     // ===== 공통 실행 골격 =====
 
-    // 소유(멤버) 검증 → 변경 적용 → 검색 도큐먼트 재동기화. 소유자 경로의 모든 수정(본체·컬렉션·공개 설정·삭제)이 쓴다.
+    // 소유(멤버) 검증 → 변경 적용 → 검색 도큐먼트 재동기화 → 감사 기록. 소유자 경로의 모든 수정(본체·컬렉션·공개 설정)이 쓴다.
     // (검색 색인 대상이 아닌 컬렉션까지 매번 재동기화하지만, 도큐먼트 재생성은 멱등이라 정합성 우선으로 일괄 호출한다)
-    private void mutateOwned(Long companyId, Long userId, Consumer<Company> mutation) {
+    // action 은 mutateAsAdmin 과 같이 필수 인자다 — 새 소유자 수정 경로가 감사 기록을 빠뜨리면 컴파일되지 않는다.
+    private void mutateOwned(AuditAction action, Long companyId, Long userId, Consumer<Company> mutation) {
         Company company = loadOwnedCompany(companyId, userId);
         mutation.accept(company);
         searchDocumentWriter.write(companyId);
+        auditRecorder.record(action, AuditTarget.company(companyId));
     }
 
-    // 관리자 경로: 소유 검증 없이 로드 → 변경 → 재동기화. (getForAdmin 과 동일하게 상태 무관 로드)
-    private void mutateAsAdmin(Long companyId, Consumer<Company> mutation) {
+    // 관리자 경로: 소유 검증 없이 로드 → 변경 → 재동기화 → 감사 기록. (getForAdmin 과 동일하게 상태 무관 로드)
+    // action 은 필수 인자다 — 새 관리자 수정 경로가 감사 기록을 빠뜨리면 컴파일되지 않는다.
+    // 기록은 맨 마지막이라 앞 단계에서 실패하면 행이 없고, 기록이 실패하면 변경도 같이 롤백된다.
+    private void mutateAsAdmin(AuditAction action, Long companyId, Consumer<Company> mutation) {
         Company company = loadCompany(companyId);
         mutation.accept(company);
         searchDocumentWriter.write(companyId);
+        auditRecorder.record(action, AuditTarget.company(companyId));
     }
 
     // 소유(멤버) 검증까지 통과한 회사를 로드한다. (getOwnerView 와 동일 정책)

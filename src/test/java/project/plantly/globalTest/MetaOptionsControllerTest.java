@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import project.plantly.global.meta.MetaOptionsController;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.documentationConfiguration;
@@ -36,6 +38,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)
 @DisplayName("선택지 카탈로그 API")
 class MetaOptionsControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @Autowired
     private WebApplicationContext context;

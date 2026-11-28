@@ -32,6 +32,7 @@ import project.plantly.global.security.oauth2.PendingSocialSignupStore.PendingSo
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -56,6 +57,10 @@ import static org.mockito.BDDMockito.willThrow;
 @ExtendWith(RestDocumentationExtension.class)
 @Import(PendingSocialSignupStore.class)
 class SocialSignupControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     private static final SocialProfile PROFILE =
             new SocialProfile(SocialProvider.NAVER, "naver-1", "member@naver.com", "홍길동");

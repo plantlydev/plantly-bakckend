@@ -34,6 +34,8 @@ import project.plantly.global.exception.CommonErrorCode;
 import project.plantly.global.response.ApiResponse;
 
 import java.util.Map;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -61,6 +63,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(GlobalExceptionHandlerTest.ProbeController.class)
 @DisplayName("전역 예외 처리 - 표준 MVC 예외가 제 상태 코드로 나가는가")
 class GlobalExceptionHandlerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     // fallback 이 가로챘을 때 내려가는 문구. 이 문장이 보이면 "클라이언트 요청 오류"가 "서버가 죽었다"로
     // 둔갑한 것이다 - 상태 코드뿐 아니라 이 메시지가 아님도 함께 확인한다.

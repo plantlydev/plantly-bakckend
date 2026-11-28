@@ -60,6 +60,7 @@ import project.plantly.domain.user.enums.UserRole;
 import project.plantly.domain.user.enums.UserStatus;
 import project.plantly.global.security.UserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
@@ -90,6 +91,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)
 @Import(CompanyControllerTest.MethodSecurityTestConfig.class)
 public class CompanyControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @TestConfiguration
     @EnableMethodSecurity

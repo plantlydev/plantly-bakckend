@@ -20,6 +20,7 @@ import project.plantly.domain.company.country.CountryService;
 import project.plantly.domain.company.country.dto.CountryPublicResponse;
 
 import java.util.List;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.BDDMockito.given;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
@@ -35,6 +36,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = CountryController.class)
 @ExtendWith(RestDocumentationExtension.class)   // REST Docs: 스니펫 생성 컨텍스트 제공
 public class CountryControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     // CategoryControllerTest 와 동일하게 WebApplicationContext 로 MockMvc 를 직접 구성한다.
     // 시큐리티 필터는 붙지 않으며, 이 컨트롤러엔 @PreAuthorize 도 없다(공개 조회 전용).

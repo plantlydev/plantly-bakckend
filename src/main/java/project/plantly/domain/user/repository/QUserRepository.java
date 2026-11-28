@@ -23,6 +23,7 @@ public class QUserRepository {
     public Page<AdminUserListResponse> getAdminUsers (Pageable pageable){
         List<AdminUserListResponse> content = jpaQueryFactory
                 .select(Projections.constructor(AdminUserListResponse.class,
+                        qUser.id,
                         qUser.email,
                         qUser.name,
                         qUser.phone,

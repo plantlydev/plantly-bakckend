@@ -18,11 +18,23 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.util.UriComponentsBuilder;
 import project.plantly.DatabaseCleanup;
+import project.plantly.domain.audit.AuditAction;
+import project.plantly.domain.audit.AuditActorType;
+import project.plantly.domain.audit.AuditLog;
+import project.plantly.domain.audit.AuditLogRepository;
+import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.audit.AuditResult;
+import project.plantly.domain.audit.AuditRetentionClass;
+import project.plantly.domain.audit.AuditTarget;
+import project.plantly.domain.audit.AuditTargetType;
 import project.plantly.domain.auth.social.SocialAccount;
 import project.plantly.domain.auth.social.SocialProvider;
 import project.plantly.domain.auth.social.rejoin.RejoinRestriction;
@@ -41,13 +53,17 @@ import com.jayway.jsonpath.JsonPath;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -77,6 +93,7 @@ class WithdrawalFlowTest {
     @Autowired private SocialAccountRepository socialAccountRepository;
     @Autowired private RejoinRestriction rejoinRestriction;
     @Autowired private DatabaseCleanup databaseCleanup;
+    @Autowired private AuditLogRepository auditLogRepository;
 
     @MockitoBean
     private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenResponseClient;
@@ -84,6 +101,9 @@ class WithdrawalFlowTest {
     private DefaultOAuth2UserService userInfoClient;
     @MockitoBean
     private SocialTokenRevoker tokenRevoker;
+    // 감사 기록기 스파이 — 탈퇴 실패 롤백 테스트만 스텁을 건다(다른 소셜 흐름 테스트도 같은 구성이라 컨텍스트를 공유한다).
+    @MockitoSpyBean
+    private AuditRecorder auditRecorder;
 
     private User member;
 
@@ -214,6 +234,12 @@ class WithdrawalFlowTest {
 
         // 세션은 끝났다: 무효화되고 세션 쿠키도 만료시킨다(로그아웃 API 와 같은 정리).
         assertThat(session.isInvalid()).isTrue();
+
+        // 감사: 로그인 → 탈퇴 성공(탈퇴 트랜잭션 안에서 기록, 콜백 요청의 IP).
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).extracting(AuditLog::getAction).containsExactly(AuditAction.LOGIN, AuditAction.WITHDRAWAL);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL, null, AuditActorType.USER, member.getId(), member.getId());
+        assertThat(rows.get(1).getIp()).isEqualTo("127.0.0.1");
     }
 
     @Test
@@ -246,6 +272,12 @@ class WithdrawalFlowTest {
         verify(tokenRevoker, never()).revoke(any(), any());
         // 세션이 다른 회원으로 바뀌었던 상태를 남기지 않는다.
         assertThat(session.isInvalid()).isTrue();
+
+        // 감사: 행위자는 확인된 다른 회원, 대상은 탈퇴를 시작한 회원. LOGIN 으로 남기지 않는다.
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).hasSize(2);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_REAUTH_MISMATCH",
+                AuditActorType.USER, other.getId(), member.getId());
     }
 
     @Test
@@ -262,6 +294,12 @@ class WithdrawalFlowTest {
         mockMvc.perform(get("/api/v1/users/me").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value(EMAIL));
+
+        // 감사: 실패 콜백이라 확인된 행위자가 없다(스레드의 SecurityContext 는 비워졌다) → 익명, 대상은 탈퇴를 시작한 회원.
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).hasSize(2);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_REAUTH_MISMATCH",
+                AuditActorType.ANONYMOUS, null, member.getId());
     }
 
     @Test
@@ -286,6 +324,16 @@ class WithdrawalFlowTest {
                 .andExpect(redirectedUrl(FRONT + "/account/withdraw?error=WITHDRAWAL_SESSION_EXPIRED"));
         reauthenticate(session, "/oauth2/authorization/naver").andExpect(redirectedUrl(FRONT + "/"));
         assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.ACTIVE);
+
+        // 감사: 재인가 중 취소도 WITHDRAWAL_REAUTH_FAILED(로그인 취소 제외 규칙은 로그인에만). 다시 온 탈퇴 주소는 의도가 없어
+        // 대상 없음, 행위자는 확인된 회원. 마지막 일반 로그인은 LOGIN.
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).extracting(AuditLog::getAction).containsExactly(AuditAction.LOGIN,
+                AuditAction.WITHDRAWAL_REAUTH_FAILED, AuditAction.WITHDRAWAL_REAUTH_FAILED, AuditAction.LOGIN);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_REAUTH_FAILED",
+                AuditActorType.ANONYMOUS, null, member.getId());
+        assertRow(rows.get(2), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_SESSION_EXPIRED",
+                AuditActorType.USER, member.getId(), null);
     }
 
     @Test
@@ -300,6 +348,10 @@ class WithdrawalFlowTest {
 
         assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.ACTIVE);
         verify(tokenRevoker, never()).revoke(any(), any());
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).hasSize(2);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_SESSION_EXPIRED",
+                AuditActorType.USER, member.getId(), member.getId());
     }
 
     @Test
@@ -314,6 +366,44 @@ class WithdrawalFlowTest {
 
         assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.ACTIVE);
         mockMvc.perform(get("/api/v1/users/me").session(session)).andExpect(status().isOk());
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).hasSize(2);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_REAUTH_MISMATCH",
+                AuditActorType.USER, member.getId(), member.getId());
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중 예외: 성공 감사 행을 INSERT 한 뒤라도 탈퇴와 함께 롤백되고, 핸들러가 롤백 뒤 WITHDRAWAL FAILURE 만 독립 기록한다")
+    void withdrawalFailure_successRowRolledBack_failureRowRecordedIndependently() throws Exception {
+        // record(WITHDRAWAL) 가 실제로 성공 행을 INSERT 한 뒤 예외를 던지게 한다. 그 시점은 탈퇴 트랜잭션 안이고 행이 보인다.
+        // (IP 를 46자로 넣는 방식은 실패 기록까지 막아 이 검증에 쓸 수 없다)
+        AtomicBoolean insideTransaction = new AtomicBoolean();
+        AtomicLong successRowsBeforeThrow = new AtomicLong();
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            insideTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
+            successRowsBeforeThrow.set(auditRows().stream()
+                    .filter(row -> row.getAction() == AuditAction.WITHDRAWAL && row.getResult() == AuditResult.SUCCESS)
+                    .count());
+            throw new IllegalStateException("탈퇴 처리 중 예기치 않은 오류(테스트)");
+        }).when(spyBehindProxy()).record(eq(AuditAction.WITHDRAWAL), any(AuditTarget.class));
+
+        MockHttpSession session = login();
+        String reauthUrl = reauthUrl(startWithdrawal(session).andExpect(status().isOk()));
+        reauthenticate(session, reauthUrl)
+                .andExpect(redirectedUrl(FRONT + "/account/withdraw?error=WITHDRAWAL_REAUTH_FAILED"));
+
+        // 예외 직전: 탈퇴 트랜잭션 안에서 성공 행이 실제로 들어가 있었다.
+        assertThat(insideTransaction).isTrue();
+        assertThat(successRowsBeforeThrow).hasValue(1);
+        // 탈퇴 전체가 롤백됐다.
+        assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(socialAccountRepository.findByUserId(member.getId())).hasSize(1);
+        verify(tokenRevoker, never()).revoke(any(), any());
+        // 감사: 성공 행은 없고, 롤백 뒤 트랜잭션 밖에서 독립 기록한 실패 행만 남았다.
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).extracting(AuditLog::getAction).containsExactly(AuditAction.LOGIN, AuditAction.WITHDRAWAL);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL, "INTERNAL_ERROR", AuditActorType.USER, member.getId(), member.getId());
     }
 
     // ===== 탈퇴 의도는 탈퇴 전용 인가 요청에만 묶인다 =====
@@ -334,6 +424,9 @@ class WithdrawalFlowTest {
         // 탈퇴 전용 주소로 확인하면 그때는 탈퇴된다.
         reauthenticate(session, reauthUrl).andExpect(redirectedUrl(FRONT + "/withdrawn"));
         assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.WITHDRAWN);
+        // 감사: 일반 로그인 콜백은 LOGIN, 탈퇴 콜백은 LOGIN 없이 WITHDRAWAL.
+        assertThat(auditRows()).extracting(AuditLog::getAction)
+                .containsExactly(AuditAction.LOGIN, AuditAction.LOGIN, AuditAction.WITHDRAWAL);
     }
 
     @Test
@@ -350,6 +443,8 @@ class WithdrawalFlowTest {
                 .andExpect(redirectedUrl(FRONT + "/login?error=SOCIAL_LOGIN_FAILED"));
 
         assertThat(session.getAttribute(WithdrawalReauthStore.SESSION_ATTRIBUTE)).isNotNull();
+        // 감사: 일반 로그인의 취소라 거절 행도, 탈퇴 실패 행도 없다.
+        assertThat(auditRows()).extracting(AuditLog::getAction).containsExactly(AuditAction.LOGIN);
     }
 
     @Test
@@ -364,6 +459,11 @@ class WithdrawalFlowTest {
         assertThat(userRepository.findById(member.getId()).orElseThrow().getUserStatus()).isEqualTo(UserStatus.ACTIVE);
         verify(tokenRevoker, never()).revoke(any(), any());
         assertThat(session.getAttribute(WithdrawalReauthStore.SESSION_ATTRIBUTE)).isNotNull();
+        // 감사: 난수가 안 맞으면 의도를 꺼내지 않으므로 대상 없음.
+        List<AuditLog> rows = auditRows();
+        assertThat(rows).hasSize(2);
+        assertRow(rows.get(1), AuditAction.WITHDRAWAL_REAUTH_FAILED, "WITHDRAWAL_SESSION_EXPIRED",
+                AuditActorType.USER, member.getId(), null);
     }
 
     @Test
@@ -392,6 +492,32 @@ class WithdrawalFlowTest {
     }
 
     // ---- 헬퍼 ----
+
+    // 스파이는 트랜잭션 프록시 안쪽(대상 객체)에 있다. 프록시로 스텁을 걸면 MANDATORY 검사가 먼저 돌아 실패하므로
+    // 대상에 직접 건다. 실제 호출은 여전히 프록시(MANDATORY)를 지나 스파이에 닿는다.
+    private AuditRecorder spyBehindProxy() {
+        return AopTestUtils.getUltimateTargetObject(auditRecorder);
+    }
+
+    private List<AuditLog> auditRows() {
+        return auditLogRepository.findAll().stream()
+                .sorted((a, b) -> Long.compare(a.getId(), b.getId()))
+                .toList();
+    }
+
+    // errorCode 가 null 이면 SUCCESS 행. targetUserId 가 null 이면 대상 없음.
+    private static void assertRow(AuditLog row, AuditAction action, String errorCode, AuditActorType actorType,
+                                  Long actorUserId, Long targetUserId) {
+        assertThat(row.getAction()).isEqualTo(action);
+        assertThat(row.getResult()).isEqualTo(errorCode == null ? AuditResult.SUCCESS : AuditResult.FAILURE);
+        assertThat(row.getErrorCode()).isEqualTo(errorCode);
+        assertThat(row.getActorType()).isEqualTo(actorType);
+        assertThat(row.getActorUserId()).isEqualTo(actorUserId);
+        assertThat(row.getRetentionClass()).isEqualTo(AuditRetentionClass.MEMBER);
+        assertThat(row.getTargetType()).isEqualTo(targetUserId == null ? null : AuditTargetType.USER);
+        assertThat(row.getTargetId()).isEqualTo(targetUserId);
+        assertThat(row.getDetail()).isNull();
+    }
 
     // 네이버 로그인(인가 시작 → 콜백)으로 세션을 만든다.
     private MockHttpSession login() throws Exception {

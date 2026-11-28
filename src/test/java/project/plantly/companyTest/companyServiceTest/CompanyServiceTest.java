@@ -7,6 +7,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.domain.user.ActiveUserGuard;
 import project.plantly.companyTest.support.CompanyCreateRequestBuilder;
 import project.plantly.companyTest.support.CompanyVerificationFixture;
@@ -60,6 +61,7 @@ class CompanyServiceTest {
     @Mock CompanySearchDocumentWriter searchDocumentWriter;
     @Mock CompanyVerificationRepository verificationRepository;
     @Mock CompanyDraftRepository draftRepository;
+    @Mock AuditRecorder auditRecorder;
 
     private static final Long USER_ID = 7L;
     private static final Long VERIFICATION_ID = 99L;
@@ -71,7 +73,7 @@ class CompanyServiceTest {
     // 정책 리스트는 테스트마다 다르므로 생성자 직접 호출로 주입한다. (Mockito 가 List<인터페이스> mock 을 자동 주입하지 못함)
     private CompanyService service(CompanyRegistrationPolicy... policies) {
         return new CompanyService(companyRepository, childWriter, linkWriter, companyMemberRepository,
-                verificationRepository, draftRepository, searchDocumentWriter, List.of(policies), activeUserGuard);
+                verificationRepository, draftRepository, searchDocumentWriter, List.of(policies), activeUserGuard, auditRecorder);
     }
 
     // 자가등록은 선행 인증을 소비하므로, 사용 가능한 인증이 조회된다고 가정한다.

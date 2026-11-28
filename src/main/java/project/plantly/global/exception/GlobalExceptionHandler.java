@@ -1,5 +1,6 @@
 package project.plantly.global.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -18,6 +19,8 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import project.plantly.domain.audit.AccessDeniedAuditor;
+import project.plantly.domain.company.exception.CompanyErrorCode;
 import project.plantly.global.response.ApiResponse;
 import project.plantly.global.response.ValidationError;
 
@@ -43,18 +46,32 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    // 권한 거절 감사 기록. 기록·조립 실패를 모두 안에서 삼키므로(fail-open) 아래 응답은 기록과 무관하게 나간다.
+    private final AccessDeniedAuditor accessDeniedAuditor;
+
+    public GlobalExceptionHandler(AccessDeniedAuditor accessDeniedAuditor) {
+        this.accessDeniedAuditor = accessDeniedAuditor;
+    }
+
     // 409, 500 중 의도된 비즈니스 예외
+    // 남의 회사 접근(COMPANY_ACCESS_DENIED)만 권한 거절로 감사 로그에 남긴다(설계안 3절).
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e){
+    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e, HttpServletRequest request){
         ErrorCode code = e.getErrorCode();
+
+        if (code == CompanyErrorCode.COMPANY_ACCESS_DENIED) {
+            accessDeniedAuditor.record(request, code);
+        }
 
         return ResponseEntity.status(code.getStatus())
                 .body(ApiResponse.failure(code));
     }
 
-    // 접근 권한이 없습니다.
+    // 접근 권한이 없습니다. 관리자 핸들러의 @PreAuthorize 거절이 여기로 온다 — 전부 감사 로그에 남긴다.
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException e) {
+    public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException e, HttpServletRequest request) {
+        accessDeniedAuditor.record(request, CommonErrorCode.FORBIDDEN);
+
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.failure(CommonErrorCode.FORBIDDEN));
     }

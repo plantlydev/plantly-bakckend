@@ -22,6 +22,7 @@ import project.plantly.global.meta.dto.FieldConstraints;
 import project.plantly.global.meta.dto.FormConstraintsResponse;
 
 import java.util.List;
+import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.BDDMockito.given;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
@@ -47,6 +48,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(RestDocumentationExtension.class)
 @DisplayName("폼 제약 조회 API")
 class MetaConstraintsControllerTest {
+
+    // GlobalExceptionHandler 가 권한 거절 감사 기록에 쓰는 빈. 슬라이스엔 audit 빈이 없어 mock 으로 채운다.
+    @MockitoBean
+    AccessDeniedAuditor accessDeniedAuditor;
 
     @Autowired
     private WebApplicationContext context;
