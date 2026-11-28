@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import project.plantly.domain.audit.AccessDeniedAuditor;
 import project.plantly.domain.company.exception.CompanyErrorCode;
+import project.plantly.global.logging.RedactedThrowable;
 import project.plantly.global.response.ApiResponse;
 import project.plantly.global.response.ValidationError;
 
@@ -82,7 +83,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // 오래 쥐는 트랜잭션이나 방치된 DB 세션이 있다는 신호라 경고로 남긴다.
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ApiResponse<Void>> handleLockContention(PessimisticLockingFailureException e) {
-        log.warn("락 경합으로 요청을 거절했다: {}", e.getMostSpecificCause().getMessage());
+        // PG 메시지 원문은 찍지 않는다(RedactedThrowable 주석) — SQLState(55P03/40P01)로 갈래는 충분히 보인다.
+        log.warn("락 경합으로 요청을 거절했다: {}", RedactedThrowable.summaryOf(e));
         return ResponseEntity.status(CommonErrorCode.RESOURCE_BUSY.getStatus())
                 .body(ApiResponse.failure(CommonErrorCode.RESOURCE_BUSY));
     }
@@ -110,7 +112,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             String message = StringUtils.hasText(declared.reason()) ? declared.reason() : declaredCode.getMessage();
 
             if (status.is5xxServerError()) {
-                log.error("상태가 선언된 예외 (status={})", status.value(), e);
+                log.error("상태가 선언된 예외 (status={})", status.value(), RedactedThrowable.of(e));
             } else {
                 log.warn("상태가 선언된 예외 (status={}): {}: {}", status.value(), e.getClass().getSimpleName(), e.getMessage());
             }
@@ -118,7 +120,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             return ResponseEntity.status(status).body(ApiResponse.failure(declaredCode, message));
         }
 
-        log.error("예상치 못한 서버 오류", e);  //실제 원인은 로그로 기록
+        // 원인은 로그로 남기되 메시지는 걷어낸다 — DB 제약 위반 메시지가 실패한 행 전체를 담는다(RedactedThrowable 주석).
+        log.error("예상치 못한 서버 오류", RedactedThrowable.of(e));
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.failure(CommonErrorCode.INTERNAL_ERROR));  //클라이언트에는 일괄적으로 서버 오류로 내려줌
@@ -180,7 +183,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
 
         if (statusCode.is5xxServerError()) {
-            log.error("요청 처리 중 서버 오류 (status={})", statusCode.value(), ex);
+            log.error("요청 처리 중 서버 오류 (status={})", statusCode.value(), RedactedThrowable.of(ex));
         } else {
             log.warn("거절된 요청 (status={}): {}: {}", statusCode.value(), ex.getClass().getSimpleName(), ex.getMessage());
         }

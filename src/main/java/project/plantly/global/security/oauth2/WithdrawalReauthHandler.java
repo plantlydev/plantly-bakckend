@@ -22,6 +22,7 @@ import project.plantly.domain.user.withdrawal.WithdrawalResult;
 import project.plantly.domain.user.withdrawal.WithdrawalService;
 import project.plantly.global.exception.BusinessException;
 import project.plantly.global.exception.CommonErrorCode;
+import project.plantly.global.logging.RedactedThrowable;
 import project.plantly.global.security.UserPrincipal;
 import project.plantly.global.security.oauth2.WithdrawalReauthStore.WithdrawalReauth;
 
@@ -130,7 +131,7 @@ public class WithdrawalReauthHandler {
             return;
         } catch (RuntimeException e) {
             // 탈퇴 트랜잭션은 롤백됐다. 브라우저가 서버 오류 화면에 멈추지 않게 탈퇴 화면으로 돌려보낸다.
-            log.error("회원 탈퇴 처리 실패 userId={}", userId, e);
+            log.error("회원 탈퇴 처리 실패 userId={}", userId, RedactedThrowable.of(e));
             authEventAuditor.withdrawalFailed(request, authentication, userId, CommonErrorCode.INTERNAL_ERROR);
             redirect(response, WITHDRAW_PAGE_PATH, WithdrawalReauthErrorCode.WITHDRAWAL_REAUTH_FAILED.name());
             return;
