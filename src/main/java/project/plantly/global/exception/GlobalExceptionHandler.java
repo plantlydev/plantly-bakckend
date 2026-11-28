@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import project.plantly.domain.audit.AccessDeniedAuditor;
 import project.plantly.domain.company.exception.CompanyErrorCode;
+import project.plantly.global.logging.ClientErrorSummary;
 import project.plantly.global.logging.RedactedThrowable;
 import project.plantly.global.response.ApiResponse;
 import project.plantly.global.response.ValidationError;
@@ -114,7 +115,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             if (status.is5xxServerError()) {
                 log.error("상태가 선언된 예외 (status={})", status.value(), RedactedThrowable.of(e));
             } else {
-                log.warn("상태가 선언된 예외 (status={}): {}: {}", status.value(), e.getClass().getSimpleName(), e.getMessage());
+                // 규약 밖(주로 라이브러리) 예외라 메시지에 무엇이 실리는지 우리가 정할 수 없다 — 5xx 와 같은 이유로 버린다.
+                log.warn("상태가 선언된 예외 (status={}): {}", status.value(), RedactedThrowable.summaryOf(e));
             }
 
             return ResponseEntity.status(status).body(ApiResponse.failure(declaredCode, message));
@@ -175,9 +177,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 headers, CommonErrorCode.FILE_TOO_LARGE.getStatus(), request);
     }
 
-    // 표준 예외가 지나가는 단일 통로. 진단값(받은 Content-Type, 변환 실패한 값 등)은 예외 메시지에 들어 있으므로
-    // 여기서 로그로만 남기고 클라이언트에게는 일반화한 문구를 내려보낸다 - 사용자가 화면에서 만들 수 있는
-    // 상태가 아니라 클라이언트 구현 오류다.
+    // 표준 예외가 지나가는 단일 통로. 클라이언트에게는 일반화한 문구를 내려보내고, 진단은 로그로만 남긴다 -
+    // 사용자가 화면에서 만들 수 있는 상태가 아니라 클라이언트 구현 오류다. 다만 로그에도 예외 메시지는 쓰지 않는다:
+    // 메시지에는 변환 실패한 값·거절된 값이 그대로 들어 있다. 위치(필드 경로·파라미터 이름)만 남긴다.
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
@@ -185,7 +187,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (statusCode.is5xxServerError()) {
             log.error("요청 처리 중 서버 오류 (status={})", statusCode.value(), RedactedThrowable.of(ex));
         } else {
-            log.warn("거절된 요청 (status={}): {}: {}", statusCode.value(), ex.getClass().getSimpleName(), ex.getMessage());
+            // 메시지 대신 위치만 남긴다 — 검증 실패·깨진 JSON 메시지는 요청 값을 그대로 싣는다(ClientErrorSummary 주석).
+            log.warn("거절된 요청 (status={}): {}", statusCode.value(), ClientErrorSummary.of(ex));
         }
 
         return super.handleExceptionInternal(ex, body, headers, statusCode, request);

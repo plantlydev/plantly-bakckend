@@ -49,7 +49,8 @@ public final class RedactedThrowable extends RuntimeException {
         }
         String sqlState = sqlStateIn(e);
         String constraint = constraintIn(e);
-        return e.getClass().getName() + " (rootCause=" + root.getClass().getName() + ")" + details(sqlState, constraint);
+        String rootCause = (root == e) ? "" : " (rootCause=" + root.getClass().getName() + ")";
+        return e.getClass().getName() + rootCause + details(sqlState, constraint);
     }
 
     // 생성자에서 스택을 다시 캡처하지 않는다 — 원래 예외의 스택을 옮겨 붙이므로 캡처는 버리는 비용이다.

@@ -163,7 +163,7 @@ public class WithdrawalReauthHandler {
             case ACCOUNT_SUSPENDED, SOCIAL_LOGIN_FAILED -> WithdrawalReauthErrorCode.WITHDRAWAL_REAUTH_FAILED;
         };
         if (code == WithdrawalReauthErrorCode.WITHDRAWAL_REAUTH_FAILED) {
-            log.warn("탈퇴 본인 확인 실패 userId={}: {}", reauth.userId(), exception.getMessage());
+            log.warn("탈퇴 본인 확인 실패 userId={}: {}", reauth.userId(), SocialLoginErrorCode.describeForLog(exception));
         }
         authEventAuditor.withdrawalReauthFailed(request, null, reauth.userId(), code);
         redirect(response, WITHDRAW_PAGE_PATH, code.name());

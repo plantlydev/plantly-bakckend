@@ -1,5 +1,8 @@
 package project.plantly.globalTest;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,11 +16,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,9 +32,12 @@ import org.springframework.web.context.WebApplicationContext;
 import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // 서버 오류 로그에 DB 예외 메시지(=실패한 행의 값)가 새지 않는가.
@@ -99,6 +109,68 @@ class ErrorLogRedactionTest {
                 .contains("sqlState=55P03");
     }
 
+    // --- 거절된 요청(4xx): 메시지에 요청 값이 실린다. 값은 없고 위치(필드 경로·파라미터 이름)는 남아야 한다. ---
+
+    @Test
+    @DisplayName("검증 실패(400)는 거절된 값 대신 필드:제약만 남긴다")
+    void validationFailure(CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/redaction-probe/validate").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + NAME + "\",\"phone\":\"" + PHONE + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(PHONE)
+                .doesNotContain(NAME)
+                .contains("거절된 요청 (status=400)")
+                .contains("email:Email")
+                .contains("phone:Pattern");
+    }
+
+    @Test
+    @DisplayName("목록 본문의 원소 검증 실패(400)도 값 대신 파라미터[인덱스].필드:제약만 남긴다")
+    void listElementValidationFailure(CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/redaction-probe/validate-list").contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"email\":\"ok@plantly.kr\",\"phone\":\"" + PHONE + "\"}]"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(PHONE)
+                .contains("forms[0].phone:Pattern");
+    }
+
+    @Test
+    @DisplayName("JSON 변환 실패(400)는 변환 못 한 값 대신 JSON 경로만 남긴다")
+    void unreadableJson(CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/redaction-probe/json").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contacts\":[{\"since\":\"" + PHONE + "\"}]}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(PHONE)
+                .contains("jsonPath=contacts[0].since");
+    }
+
+    @Test
+    @DisplayName("파라미터 타입 불일치(400)는 값 대신 파라미터 이름·요구 타입만 남긴다")
+    void typeMismatch(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/redaction-probe/typed").param("id", PHONE))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(PHONE)
+                .contains("parameter=id requiredType=Long");
+    }
+
+    @Test
+    @DisplayName("4xx 가 선언된 예외도 메시지를 남기지 않는다")
+    void declaredClientError(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/redaction-probe/declared-4xx")).andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(PHONE)
+                .contains(DeclaredClientErrorException.class.getName());
+    }
+
     @RestController
     @RequestMapping("/redaction-probe")
     static class ProbeController {
@@ -117,6 +189,27 @@ class ErrorLogRedactionTest {
             throw new DeclaredServerErrorException("upstream said: " + PHONE);
         }
 
+        @GetMapping("/declared-4xx")
+        void declaredClient() {
+            throw new DeclaredClientErrorException("bad input: " + PHONE);
+        }
+
+        @PostMapping("/validate")
+        void validate(@Valid @RequestBody ProbeForm form) {
+        }
+
+        @PostMapping("/validate-list")
+        void validateList(@RequestBody List<@Valid ProbeForm> forms) {
+        }
+
+        @PostMapping("/json")
+        void json(@RequestBody ProbeContacts body) {
+        }
+
+        @GetMapping("/typed")
+        void typed(@RequestParam Long id) {
+        }
+
         @GetMapping("/lock")
         void lock() {
             SQLException jdbc = new SQLException("ERROR: canceling statement due to lock timeout, row " + PHONE, "55P03");
@@ -129,5 +222,21 @@ class ErrorLogRedactionTest {
         DeclaredServerErrorException(String message) {
             super(message);
         }
+    }
+
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    static class DeclaredClientErrorException extends RuntimeException {
+        DeclaredClientErrorException(String message) {
+            super(message);
+        }
+    }
+
+    record ProbeForm(@Email String email, @Pattern(regexp = "[0-9]+") String phone) {
+    }
+
+    record ProbeContacts(List<ProbeContact> contacts) {
+    }
+
+    record ProbeContact(LocalDate since) {
     }
 }
