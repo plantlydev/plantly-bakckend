@@ -32,7 +32,10 @@ dependencies {
 	compileOnly 'org.projectlombok:lombok'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	runtimeOnly 'com.h2database:h2'
-	runtimeOnly 'org.postgresql:postgresql'
+	// 운영 DB 는 PostgreSQL 로 확정이라 컴파일 시점에도 둔다. 드라이버 API 를 직접 쓰는 곳은 오류 로그 진단 한 곳뿐이다
+	// (global/logging/RedactedThrowable — 제약 이름·테이블·컬럼을 오류 문구가 아닌 서버의 구조화 필드에서 읽는다).
+	// 그 밖의 코드는 JDBC·JPA 표준 API 만 쓴다.
+	implementation 'org.postgresql:postgresql'
 
 	// Flyway: 검색 섬(pg_trgm/GIN/검색테이블)만 소유하는 하이브리드 마이그레이션.
 	// 엔티티 테이블은 계속 ddl-auto 가 관리한다. flyway-database-postgresql 은 Flyway 10+ PG 모듈.
