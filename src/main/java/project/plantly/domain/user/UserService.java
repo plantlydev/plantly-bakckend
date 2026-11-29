@@ -11,6 +11,10 @@ import project.plantly.domain.audit.AuditAction;
 import project.plantly.domain.audit.AuditDetail;
 import project.plantly.domain.audit.AuditRecorder;
 import project.plantly.domain.audit.AuditTarget;
+import project.plantly.domain.auth.social.SocialAccount;
+import project.plantly.domain.auth.social.repository.SocialAccountRepository;
+import project.plantly.domain.user.enums.SignupMethod;
+import project.plantly.domain.user.enums.UserStatus;
 import project.plantly.domain.user.dto.request.SignUpRequest;
 import project.plantly.domain.user.dto.request.UpdateProfileRequest;
 import project.plantly.domain.user.dto.response.AdminUserListResponse;
@@ -22,6 +26,8 @@ import project.plantly.domain.user.repository.UserRepository;
 import project.plantly.global.PageResponse;
 import project.plantly.global.exception.BusinessException;
 
+import java.util.Comparator;
+
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -31,6 +37,7 @@ public class UserService {
     private final QUserRepository qUserRepository;
     private final ActiveUserGuard activeUserGuard;
     private final AuditRecorder auditRecorder;
+    private final SocialAccountRepository socialAccountRepository;
 
     //회원가입
     public void createUser (SignUpRequest request){
@@ -94,9 +101,23 @@ public class UserService {
                 () -> new BusinessException(UserErrorCode.USER_NOT_FOUND)
         );
 
-        UserDetailResponse response = UserDetailResponse.from(user);
+        UserDetailResponse response = UserDetailResponse.from(user, signupMethodOf(user));
         auditRecorder.record(AuditAction.ADMIN_USER_VIEW, AuditTarget.user(userId));
         return response;
+    }
+
+    // 가입 경로 도출. 같은 이메일의 다른 경로 가입은 거절되고 계정 연결 기능도 없어 연결은 0개 아니면 1개다.
+    // 여럿이면(정상 흐름엔 없다) 탈퇴 재인증과 같은 규칙으로 열거 순서상 첫 제공자를 고른다(WithdrawalService).
+    // 탈퇴 회원은 탈퇴 때 연결 행이 지워져 "연결 없음 = 자체 가입"이 성립하지 않으므로 null 이다.
+    private SignupMethod signupMethodOf(User user) {
+        if (user.getUserStatus() == UserStatus.WITHDRAWN) {
+            return null;
+        }
+        return socialAccountRepository.findByUserId(user.getId()).stream()
+                .map(SocialAccount::getProvider)
+                .min(Comparator.naturalOrder())
+                .map(SignupMethod::of)
+                .orElse(SignupMethod.EMAIL);
     }
 
     //회원 목록 조회 - 관리자용

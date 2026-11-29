@@ -42,6 +42,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import project.plantly.domain.user.dto.response.UserDetailResponse;
+import project.plantly.domain.user.enums.SignupMethod;
 
 
 import java.time.LocalDateTime;
@@ -330,6 +331,7 @@ public class UserControllerTest {
                 .phone("01099998888")
                 .userStatus(UserStatus.ACTIVE)
                 .userRole(UserRole.MEMBER)
+                .signupMethod(SignupMethod.NAVER)
                 .createdAt(LocalDateTime.of(2026, 1, 1, 0, 0))
                 .deletedAt(null)
                 .build();
@@ -343,6 +345,7 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.data.id").value(2))
                 .andExpect(jsonPath("$.data.email").value("target@example.com"))
                 .andExpect(jsonPath("$.data.userRole").value("MEMBER"))
+                .andExpect(jsonPath("$.data.signupMethod").value("NAVER"))
                 .andDo(document("admin-user-detail",
                         pathParameters(
                                 parameterWithName("userId").description("조회할 회원 ID")
@@ -356,6 +359,8 @@ public class UserControllerTest {
                                 fieldWithPath("data.phone").type(STRING).optional().description("휴대폰 번호 (소셜 가입자는 null)"),
                                 fieldWithPath("data.userStatus").type(STRING).description("회원 상태 (ACTIVE, SUSPENDED 등)"),
                                 fieldWithPath("data.userRole").type(STRING).description("권한 (MEMBER, ADMIN)"),
+                                fieldWithPath("data.signupMethod").type(STRING).optional()
+                                        .description("가입 경로 (EMAIL, NAVER, GOOGLE). 탈퇴 회원은 알 수 없어 null"),
                                 fieldWithPath("data.createdAt").type(STRING).description("가입 일시"),
                                 fieldWithPath("data.updatedAt").type(STRING).optional().description("수정 일시 (없으면 null)"),
                                 fieldWithPath("data.deletedAt").type(STRING).optional().description("탈퇴 일시 (없으면 null)")

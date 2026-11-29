@@ -14,6 +14,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.auth.social.SocialAccount;
+import project.plantly.domain.auth.social.SocialProvider;
+import project.plantly.domain.auth.social.repository.SocialAccountRepository;
+import project.plantly.domain.user.enums.SignupMethod;
 import project.plantly.domain.user.ActiveUserGuard;
 import project.plantly.domain.user.User;
 import project.plantly.domain.user.dto.response.AdminUserListResponse;
@@ -60,6 +64,9 @@ public class UserServiceTest {
 
     @Mock
     private AuditRecorder auditRecorder;
+
+    @Mock
+    private SocialAccountRepository socialAccountRepository;
 
     @InjectMocks
     private UserService userService;
@@ -202,6 +209,42 @@ public class UserServiceTest {
         assertThat(result.createdAt()).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0));
         assertThat(result.updatedAt()).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0));
         assertThat(result.userRole()).isEqualTo(UserRole.MEMBER);
+        assertThat(result.signupMethod()).isEqualTo(SignupMethod.EMAIL);   // 소셜 연결 없음 = 자체 가입
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 소셜 연결이 있으면 가입 경로는 그 제공자")
+    public void getUserDetailForAdmin_socialSignupMethod() {
+        Long userId = 1L;
+        given(userRepository.findById(userId)).willReturn(Optional.of(userFixture(userId)));
+        given(socialAccountRepository.findByUserId(userId)).willReturn(
+                List.of(SocialAccount.link(userId, SocialProvider.NAVER, "naver-id", "n@example.com")));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isEqualTo(SignupMethod.NAVER);
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 연결이 여럿이면(정상 흐름엔 없음) 열거 순서상 첫 제공자")
+    public void getUserDetailForAdmin_multipleLinks_firstProvider() {
+        Long userId = 1L;
+        given(userRepository.findById(userId)).willReturn(Optional.of(userFixture(userId)));
+        given(socialAccountRepository.findByUserId(userId)).willReturn(List.of(
+                SocialAccount.link(userId, SocialProvider.GOOGLE, "google-sub", "g@example.com"),
+                SocialAccount.link(userId, SocialProvider.NAVER, "naver-id", "n@example.com")));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isEqualTo(SignupMethod.NAVER);
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 탈퇴 회원은 가입 경로를 알 수 없어 null(연결 행이 지워졌다)")
+    public void getUserDetailForAdmin_withdrawn_nullSignupMethod() {
+        Long userId = 1L;
+        User withdrawn = userFixture(userId);
+        withdrawn.withdraw(LocalDateTime.of(2026, 2, 1, 0, 0));
+        given(userRepository.findById(userId)).willReturn(Optional.of(withdrawn));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isNull();
+        verify(socialAccountRepository, never()).findByUserId(any());
     }
 
     @Test

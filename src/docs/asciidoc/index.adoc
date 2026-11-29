@@ -1371,6 +1371,8 @@ include::{snippets}/admin-company-restore-conflict/response-fields.adoc[]
 === 회원 상세 조회
 
 특정 회원의 상세 정보를 조회합니다.
+`signupMethod` 는 가입 경로입니다 — 소셜 연결이 있으면 그 제공자(`NAVER`, `GOOGLE`), 없으면 자체 가입(`EMAIL`).
+탈퇴 회원은 탈퇴 때 소셜 연결이 지워져 알 수 없으므로 `null` 입니다.
 
 ==== 요청
 
