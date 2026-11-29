@@ -300,9 +300,9 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.message").value("프로필 수정이 완료되었습니다."))
                 .andDo(document("users-me-update",
                         requestFields(
-                                fieldWithPath("name").type(STRING).optional().description("이름 (선택, 2~30자, 한글/영문)"),
-                                fieldWithPath("nickname").type(STRING).optional().description("닉네임 (선택, 2~15자)"),
-                                fieldWithPath("phone").type(STRING).optional().description("휴대폰 번호 (선택, 10~11자리 숫자)")
+                                fieldWithPath("name").type(STRING).optional().description("이름 (선택, 2~30자, 한글/영문). 필수 항목이라 \"\" 로 비울 수 없다(400)"),
+                                fieldWithPath("nickname").type(STRING).optional().description("닉네임 (선택, 2~15자). \"\" 를 보내면 비운다"),
+                                fieldWithPath("phone").type(STRING).optional().description("휴대폰 번호 (선택, 10~11자리 숫자). \"\" 를 보내면 비운다")
                         ),
                         responseFields(
                                 fieldWithPath("success").type(BOOLEAN).description("요청 성공 여부 (true)"),
@@ -316,6 +316,61 @@ public class UserControllerTest {
                                 fieldWithPath("data.createdAt").type(STRING).description("가입 일시")
                         )
                 ));
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — 닉네임·전화는 \"\" 로 보내면 비우기 요청으로 통과한다")
+    public void updateProfile_blankOptionalFields_accepted() throws Exception {
+        authenticate(1L);
+        given(userService.updateUserProfile(anyLong(), any(UpdateProfileRequest.class))).willReturn(null);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"\",\"phone\":\"\"}"))
+                .andExpect(status().isOk());
+
+        verify(userService).updateUserProfile(1L, new UpdateProfileRequest(null, "", ""));
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — 이름은 필수라 \"\" 로 비울 수 없다(400)")
+    public void updateProfile_blankName_badRequest() throws Exception {
+        authenticate(1L);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+
+        verify(userService, never()).updateUserProfile(anyLong(), any(UpdateProfileRequest.class));
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — 비우기가 아닌 값은 기존 규칙(닉네임 2~15자, 전화 숫자 10~11자리)을 그대로 따른다")
+    public void updateProfile_invalidValues_badRequest() throws Exception {
+        authenticate(1L);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"a\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("닉네임은 2자 이상 15자 이하입니다."));
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"%s\"}".formatted("가".repeat(16))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"010-1234-5678\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("휴대폰 번호는 숫자 10자리 또는 11자리입니다."));
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"012345678\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(userService, never()).updateUserProfile(anyLong(), any(UpdateProfileRequest.class));
     }
 
     @Test

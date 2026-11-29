@@ -191,6 +191,36 @@ public class UserServiceTest {
     }
 
     @Test
+    @DisplayName("프로필 수정 — 닉네임·전화의 \"\" 는 비우기(null), 보내지 않은 이름은 그대로")
+    public void updateProfile_blankClearsOptionalFields() {
+        Long userId = 1L;
+        User user = userFixture(userId);
+        ReflectionTestUtils.setField(user, "nickname", "옛닉네임");
+        given(userRepository.findById(userId)).willReturn(Optional.of(user));
+
+        ProfileResponse profile = userService.updateUserProfile(userId, new UpdateProfileRequest(null, "", ""));
+
+        assertThat(profile.nickname()).isNull();
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.name()).isEqualTo("홍길동");
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — null 은 미변경이라 기존 닉네임·전화가 남는다")
+    public void updateProfile_nullKeepsFields() {
+        Long userId = 1L;
+        User user = userFixture(userId);
+        ReflectionTestUtils.setField(user, "nickname", "옛닉네임");
+        given(userRepository.findById(userId)).willReturn(Optional.of(user));
+
+        ProfileResponse profile = userService.updateUserProfile(userId, new UpdateProfileRequest("김철수", null, null));
+
+        assertThat(profile.name()).isEqualTo("김철수");
+        assertThat(profile.nickname()).isEqualTo("옛닉네임");
+        assertThat(profile.phone()).isEqualTo("01012345678");
+    }
+
+    @Test
     @DisplayName("관리자의 회원 상세 조회 성공 200 ok와 Response 반환")
     public void getUserDetailForAdmin_success (){
         //given
