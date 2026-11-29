@@ -42,6 +42,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import project.plantly.domain.user.dto.response.UserDetailResponse;
+import project.plantly.domain.user.enums.SignupMethod;
 
 
 import java.time.LocalDateTime;
@@ -50,6 +51,7 @@ import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
@@ -298,9 +300,9 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.message").value("프로필 수정이 완료되었습니다."))
                 .andDo(document("users-me-update",
                         requestFields(
-                                fieldWithPath("name").type(STRING).optional().description("이름 (선택, 2~30자, 한글/영문)"),
-                                fieldWithPath("nickname").type(STRING).optional().description("닉네임 (선택, 2~15자)"),
-                                fieldWithPath("phone").type(STRING).optional().description("휴대폰 번호 (선택, 10~11자리 숫자)")
+                                fieldWithPath("name").type(STRING).optional().description("이름 (선택, 2~30자, 한글/영문). 필수 항목이라 \"\" 로 비울 수 없다(400)"),
+                                fieldWithPath("nickname").type(STRING).optional().description("닉네임 (선택, 2~15자). \"\" 를 보내면 비운다"),
+                                fieldWithPath("phone").type(STRING).optional().description("휴대폰 번호 (선택, 10~11자리 숫자). \"\" 를 보내면 비운다")
                         ),
                         responseFields(
                                 fieldWithPath("success").type(BOOLEAN).description("요청 성공 여부 (true)"),
@@ -317,6 +319,61 @@ public class UserControllerTest {
     }
 
     @Test
+    @DisplayName("프로필 수정 — 닉네임·전화는 \"\" 로 보내면 비우기 요청으로 통과한다")
+    public void updateProfile_blankOptionalFields_accepted() throws Exception {
+        authenticate(1L);
+        given(userService.updateUserProfile(anyLong(), any(UpdateProfileRequest.class))).willReturn(null);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"\",\"phone\":\"\"}"))
+                .andExpect(status().isOk());
+
+        verify(userService).updateUserProfile(1L, new UpdateProfileRequest(null, "", ""));
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — 이름은 필수라 \"\" 로 비울 수 없다(400)")
+    public void updateProfile_blankName_badRequest() throws Exception {
+        authenticate(1L);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+
+        verify(userService, never()).updateUserProfile(anyLong(), any(UpdateProfileRequest.class));
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — 비우기가 아닌 값은 기존 규칙(닉네임 2~15자, 전화 숫자 10~11자리)을 그대로 따른다")
+    public void updateProfile_invalidValues_badRequest() throws Exception {
+        authenticate(1L);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"a\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("닉네임은 2자 이상 15자 이하입니다."));
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"%s\"}".formatted("가".repeat(16))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"010-1234-5678\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("휴대폰 번호는 숫자 10자리 또는 11자리입니다."));
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"012345678\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(userService, never()).updateUserProfile(anyLong(), any(UpdateProfileRequest.class));
+    }
+
+    @Test
     @DisplayName("관리자가 회원 상세 조회시 200과 데이터 반환")
     public void getUserDetailForAdmin_admin_success () throws Exception {
         Long targetUserId = 2L;
@@ -329,6 +386,7 @@ public class UserControllerTest {
                 .phone("01099998888")
                 .userStatus(UserStatus.ACTIVE)
                 .userRole(UserRole.MEMBER)
+                .signupMethod(SignupMethod.NAVER)
                 .createdAt(LocalDateTime.of(2026, 1, 1, 0, 0))
                 .deletedAt(null)
                 .build();
@@ -342,6 +400,7 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.data.id").value(2))
                 .andExpect(jsonPath("$.data.email").value("target@example.com"))
                 .andExpect(jsonPath("$.data.userRole").value("MEMBER"))
+                .andExpect(jsonPath("$.data.signupMethod").value("NAVER"))
                 .andDo(document("admin-user-detail",
                         pathParameters(
                                 parameterWithName("userId").description("조회할 회원 ID")
@@ -355,6 +414,8 @@ public class UserControllerTest {
                                 fieldWithPath("data.phone").type(STRING).optional().description("휴대폰 번호 (소셜 가입자는 null)"),
                                 fieldWithPath("data.userStatus").type(STRING).description("회원 상태 (ACTIVE, SUSPENDED 등)"),
                                 fieldWithPath("data.userRole").type(STRING).description("권한 (MEMBER, ADMIN)"),
+                                fieldWithPath("data.signupMethod").type(STRING).optional()
+                                        .description("가입 경로 (EMAIL, NAVER, GOOGLE). 탈퇴 회원은 알 수 없어 null"),
                                 fieldWithPath("data.createdAt").type(STRING).description("가입 일시"),
                                 fieldWithPath("data.updatedAt").type(STRING).optional().description("수정 일시 (없으면 null)"),
                                 fieldWithPath("data.deletedAt").type(STRING).optional().description("탈퇴 일시 (없으면 null)")
@@ -398,11 +459,11 @@ public class UserControllerTest {
 
         PageResponse<AdminUserListResponse> response = new PageResponse<>(List.of(content), pageInfo);
 
-        given(userService.getUserListForAdmin(any(Pageable.class))).willReturn(response);
+        given(userService.getUserListForAdmin(eq("target"), any(Pageable.class))).willReturn(response);
         authenticate(1L, UserRole.ADMIN);
 
         //when & then
-        mockMvc.perform(get("/api/v1/admin/users?page=0&size=30"))
+        mockMvc.perform(get("/api/v1/admin/users?keyword=target&page=0&size=30"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].email").value("target@example.com"))
                 .andExpect(jsonPath("$.data.content[0].userRole").value("MEMBER"))
@@ -410,6 +471,8 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.data.pageInfo.totalElement").value(1))
                 .andDo(document("admin-user-list",
                         queryParameters(
+                                parameterWithName("keyword").optional()
+                                        .description("검색어 (선택, 최대 100자). 이메일 또는 이름 부분일치, 대소문자 무시. 비우면 전체"),
                                 parameterWithName("page").description("페이지 번호 (0-base 입력)"),
                                 parameterWithName("size").description("페이지 크기 (기본 30)")
                         ),
@@ -431,6 +494,19 @@ public class UserControllerTest {
     }
 
     @Test
+    @DisplayName("관리자 회원 목록 검색어가 100자를 넘으면 400 이고 서비스는 호출되지 않는다")
+    public void getUserListForAdmin_keywordTooLong_badRequest () throws Exception {
+        authenticate(1L, UserRole.ADMIN);
+
+        mockMvc.perform(get("/api/v1/admin/users").param("keyword", "a".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error").value("검색어는 100자를 넘을 수 없습니다."));
+
+        verify(userService, never()).getUserListForAdmin(any(), any(Pageable.class));
+    }
+
+    @Test
     @DisplayName("권한 없는 회원이 회원 목록 조회 시 403 반환")
     public void getUserListForAdmin_member_forbidden () throws Exception {
         //given
@@ -449,7 +525,7 @@ public class UserControllerTest {
                 ));
 
         // 인가 단계에서 Block -> 서비스 호출 되지 않음 확인
-        verify(userService, never()).getUserListForAdmin(any(Pageable.class));
+        verify(userService, never()).getUserListForAdmin(any(), any(Pageable.class));
 
     }
 

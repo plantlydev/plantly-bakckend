@@ -14,6 +14,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import project.plantly.domain.audit.AuditRecorder;
+import project.plantly.domain.auth.social.SocialAccount;
+import project.plantly.domain.auth.social.SocialProvider;
+import project.plantly.domain.auth.social.repository.SocialAccountRepository;
+import project.plantly.domain.user.enums.SignupMethod;
 import project.plantly.domain.user.ActiveUserGuard;
 import project.plantly.domain.user.User;
 import project.plantly.domain.user.dto.response.AdminUserListResponse;
@@ -60,6 +64,9 @@ public class UserServiceTest {
 
     @Mock
     private AuditRecorder auditRecorder;
+
+    @Mock
+    private SocialAccountRepository socialAccountRepository;
 
     @InjectMocks
     private UserService userService;
@@ -184,6 +191,36 @@ public class UserServiceTest {
     }
 
     @Test
+    @DisplayName("프로필 수정 — 닉네임·전화의 \"\" 는 비우기(null), 보내지 않은 이름은 그대로")
+    public void updateProfile_blankClearsOptionalFields() {
+        Long userId = 1L;
+        User user = userFixture(userId);
+        ReflectionTestUtils.setField(user, "nickname", "옛닉네임");
+        given(userRepository.findById(userId)).willReturn(Optional.of(user));
+
+        ProfileResponse profile = userService.updateUserProfile(userId, new UpdateProfileRequest(null, "", ""));
+
+        assertThat(profile.nickname()).isNull();
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.name()).isEqualTo("홍길동");
+    }
+
+    @Test
+    @DisplayName("프로필 수정 — null 은 미변경이라 기존 닉네임·전화가 남는다")
+    public void updateProfile_nullKeepsFields() {
+        Long userId = 1L;
+        User user = userFixture(userId);
+        ReflectionTestUtils.setField(user, "nickname", "옛닉네임");
+        given(userRepository.findById(userId)).willReturn(Optional.of(user));
+
+        ProfileResponse profile = userService.updateUserProfile(userId, new UpdateProfileRequest("김철수", null, null));
+
+        assertThat(profile.name()).isEqualTo("김철수");
+        assertThat(profile.nickname()).isEqualTo("옛닉네임");
+        assertThat(profile.phone()).isEqualTo("01012345678");
+    }
+
+    @Test
     @DisplayName("관리자의 회원 상세 조회 성공 200 ok와 Response 반환")
     public void getUserDetailForAdmin_success (){
         //given
@@ -202,6 +239,42 @@ public class UserServiceTest {
         assertThat(result.createdAt()).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0));
         assertThat(result.updatedAt()).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0));
         assertThat(result.userRole()).isEqualTo(UserRole.MEMBER);
+        assertThat(result.signupMethod()).isEqualTo(SignupMethod.EMAIL);   // 소셜 연결 없음 = 자체 가입
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 소셜 연결이 있으면 가입 경로는 그 제공자")
+    public void getUserDetailForAdmin_socialSignupMethod() {
+        Long userId = 1L;
+        given(userRepository.findById(userId)).willReturn(Optional.of(userFixture(userId)));
+        given(socialAccountRepository.findByUserId(userId)).willReturn(
+                List.of(SocialAccount.link(userId, SocialProvider.NAVER, "naver-id", "n@example.com")));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isEqualTo(SignupMethod.NAVER);
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 연결이 여럿이면(정상 흐름엔 없음) 열거 순서상 첫 제공자")
+    public void getUserDetailForAdmin_multipleLinks_firstProvider() {
+        Long userId = 1L;
+        given(userRepository.findById(userId)).willReturn(Optional.of(userFixture(userId)));
+        given(socialAccountRepository.findByUserId(userId)).willReturn(List.of(
+                SocialAccount.link(userId, SocialProvider.GOOGLE, "google-sub", "g@example.com"),
+                SocialAccount.link(userId, SocialProvider.NAVER, "naver-id", "n@example.com")));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isEqualTo(SignupMethod.NAVER);
+    }
+
+    @Test
+    @DisplayName("관리자 회원 상세 — 탈퇴 회원은 가입 경로를 알 수 없어 null(연결 행이 지워졌다)")
+    public void getUserDetailForAdmin_withdrawn_nullSignupMethod() {
+        Long userId = 1L;
+        User withdrawn = userFixture(userId);
+        withdrawn.withdraw(LocalDateTime.of(2026, 2, 1, 0, 0));
+        given(userRepository.findById(userId)).willReturn(Optional.of(withdrawn));
+
+        assertThat(userService.getUserDetailForAdmin(userId).signupMethod()).isNull();
+        verify(socialAccountRepository, never()).findByUserId(any());
     }
 
     @Test
@@ -239,10 +312,10 @@ public class UserServiceTest {
         );
 
         PageImpl<AdminUserListResponse> page = new PageImpl<>(List.of(user1, user2), pageable, 5);
-        given(qUserRepository.getAdminUsers(pageable)).willReturn(page);
+        given(qUserRepository.getAdminUsers(null, pageable)).willReturn(page);
 
         //when
-        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(pageable);
+        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(null, pageable);
 
         //then
         assertThat(result.getContent()).hasSize(2);
@@ -251,7 +324,7 @@ public class UserServiceTest {
         assertThat(result.getPageInfo().size()).isEqualTo(2);
         assertThat(result.getPageInfo().totalElement()).isEqualTo(5);
         assertThat(result.getPageInfo().totalPage()).isEqualTo(3);      // ceil(5 / 2)
-        verify(qUserRepository).getAdminUsers(pageable);
+        verify(qUserRepository).getAdminUsers(null, pageable);
     }
 
     @Test
@@ -259,11 +332,11 @@ public class UserServiceTest {
     public void getUserListForAdmin_empty(){
         //given
         PageRequest pageable = PageRequest.of(0, 30);
-        given(qUserRepository.getAdminUsers(pageable)).willReturn(
+        given(qUserRepository.getAdminUsers(null, pageable)).willReturn(
                 new PageImpl<>(List.of(), pageable, 0));
 
         //when
-        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(pageable);
+        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(null, pageable);
 
         //then
         assertThat(result.getContent()).isEmpty();

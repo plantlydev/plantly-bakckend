@@ -110,9 +110,15 @@ public class User {
         this.deletedAt = now;
     }
 
+    // 프로필 부분 수정. null = 미변경. 선택 필드(닉네임·전화)는 blank 면 비운다(null) — Company.update 와 같은 규약.
+    // 이름은 필수라 blank 를 요청 검증(UpdateProfileRequest)에서 막으므로 여기선 null 여부만 본다.
     public void update (String name, String nickname, String phone){
         if (name != null) {this.name = name;}
-        if (nickname != null ) {this.nickname = nickname;}
-        if (phone != null) {this.phone = phone;}
+        if (nickname != null) {this.nickname = blankToNull(nickname);}
+        if (phone != null) {this.phone = blankToNull(phone);}
+    }
+
+    private static String blankToNull(String value) {
+        return value.isBlank() ? null : value;
     }
 }
