@@ -239,10 +239,10 @@ public class UserServiceTest {
         );
 
         PageImpl<AdminUserListResponse> page = new PageImpl<>(List.of(user1, user2), pageable, 5);
-        given(qUserRepository.getAdminUsers(pageable)).willReturn(page);
+        given(qUserRepository.getAdminUsers(null, pageable)).willReturn(page);
 
         //when
-        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(pageable);
+        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(null, pageable);
 
         //then
         assertThat(result.getContent()).hasSize(2);
@@ -251,7 +251,7 @@ public class UserServiceTest {
         assertThat(result.getPageInfo().size()).isEqualTo(2);
         assertThat(result.getPageInfo().totalElement()).isEqualTo(5);
         assertThat(result.getPageInfo().totalPage()).isEqualTo(3);      // ceil(5 / 2)
-        verify(qUserRepository).getAdminUsers(pageable);
+        verify(qUserRepository).getAdminUsers(null, pageable);
     }
 
     @Test
@@ -259,11 +259,11 @@ public class UserServiceTest {
     public void getUserListForAdmin_empty(){
         //given
         PageRequest pageable = PageRequest.of(0, 30);
-        given(qUserRepository.getAdminUsers(pageable)).willReturn(
+        given(qUserRepository.getAdminUsers(null, pageable)).willReturn(
                 new PageImpl<>(List.of(), pageable, 0));
 
         //when
-        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(pageable);
+        PageResponse<AdminUserListResponse> result = userService.getUserListForAdmin(null, pageable);
 
         //then
         assertThat(result.getContent()).isEmpty();

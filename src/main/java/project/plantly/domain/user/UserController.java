@@ -1,6 +1,7 @@
 package project.plantly.domain.user;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -20,6 +21,9 @@ import project.plantly.global.security.UserPrincipal;
 @RestController
 @RequiredArgsConstructor
 public class UserController {
+
+    // 관리자 회원 목록 검색어 상한. 이메일 컬럼(255)보다 짧지만 검색 입력으로는 넉넉하다.
+    static final int KEYWORD_MAX = 100;
 
     private final UserService userService;
 
@@ -58,12 +62,15 @@ public class UserController {
         return ApiResponse.success(userService.getUserDetailForAdmin(userId));
     }
 
-    // 회원 목록 조회 - 관리자용
+    // 회원 목록 조회 - 관리자용. keyword(선택)는 이메일 또는 이름 부분일치, 비우면 전체.
     @GetMapping("/api/v1/admin/users")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<PageResponse<AdminUserListResponse>> getUserListForAdmin (@PageableDefault(size = 30) Pageable pageable){
+    public ApiResponse<PageResponse<AdminUserListResponse>> getUserListForAdmin (
+            @RequestParam(required = false)
+            @Size(max = KEYWORD_MAX, message = "검색어는 100자를 넘을 수 없습니다.") String keyword,
+            @PageableDefault(size = 30) Pageable pageable){
 
-        return ApiResponse.success(userService.getUserListForAdmin(pageable));
+        return ApiResponse.success(userService.getUserListForAdmin(keyword, pageable));
 
     }
 

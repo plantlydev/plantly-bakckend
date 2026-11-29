@@ -1395,7 +1395,9 @@ include::{snippets}/admin-user-detail-forbidden/response-fields.adoc[]
 [[admin-user-list]]
 === 회원 목록 조회
 
-회원 목록을 페이지 단위로 조회합니다.
+회원 목록을 페이지 단위로 조회합니다(가입 최신순).
+`keyword` 를 주면 이메일 또는 이름에 부분일치(대소문자 무시)하는 회원만 담고, 전체 건수도 검색 결과 기준입니다.
+탈퇴 회원은 이메일·이름이 익명화되어 원래 값으로는 검색되지 않습니다. 검색어가 100자를 넘으면 400(`INVALID_INPUT`)입니다.
 
 ==== 요청
 

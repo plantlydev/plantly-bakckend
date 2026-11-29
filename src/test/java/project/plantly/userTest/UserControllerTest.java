@@ -50,6 +50,7 @@ import project.plantly.domain.audit.AccessDeniedAuditor;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
@@ -398,11 +399,11 @@ public class UserControllerTest {
 
         PageResponse<AdminUserListResponse> response = new PageResponse<>(List.of(content), pageInfo);
 
-        given(userService.getUserListForAdmin(any(Pageable.class))).willReturn(response);
+        given(userService.getUserListForAdmin(eq("target"), any(Pageable.class))).willReturn(response);
         authenticate(1L, UserRole.ADMIN);
 
         //when & then
-        mockMvc.perform(get("/api/v1/admin/users?page=0&size=30"))
+        mockMvc.perform(get("/api/v1/admin/users?keyword=target&page=0&size=30"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].email").value("target@example.com"))
                 .andExpect(jsonPath("$.data.content[0].userRole").value("MEMBER"))
@@ -410,6 +411,8 @@ public class UserControllerTest {
                 .andExpect(jsonPath("$.data.pageInfo.totalElement").value(1))
                 .andDo(document("admin-user-list",
                         queryParameters(
+                                parameterWithName("keyword").optional()
+                                        .description("검색어 (선택, 최대 100자). 이메일 또는 이름 부분일치, 대소문자 무시. 비우면 전체"),
                                 parameterWithName("page").description("페이지 번호 (0-base 입력)"),
                                 parameterWithName("size").description("페이지 크기 (기본 30)")
                         ),
@@ -431,6 +434,19 @@ public class UserControllerTest {
     }
 
     @Test
+    @DisplayName("관리자 회원 목록 검색어가 100자를 넘으면 400 이고 서비스는 호출되지 않는다")
+    public void getUserListForAdmin_keywordTooLong_badRequest () throws Exception {
+        authenticate(1L, UserRole.ADMIN);
+
+        mockMvc.perform(get("/api/v1/admin/users").param("keyword", "a".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error").value("검색어는 100자를 넘을 수 없습니다."));
+
+        verify(userService, never()).getUserListForAdmin(any(), any(Pageable.class));
+    }
+
+    @Test
     @DisplayName("권한 없는 회원이 회원 목록 조회 시 403 반환")
     public void getUserListForAdmin_member_forbidden () throws Exception {
         //given
@@ -449,7 +465,7 @@ public class UserControllerTest {
                 ));
 
         // 인가 단계에서 Block -> 서비스 호출 되지 않음 확인
-        verify(userService, never()).getUserListForAdmin(any(Pageable.class));
+        verify(userService, never()).getUserListForAdmin(any(), any(Pageable.class));
 
     }
 

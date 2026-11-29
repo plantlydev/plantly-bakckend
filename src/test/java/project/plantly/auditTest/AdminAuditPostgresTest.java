@@ -214,7 +214,7 @@ class AdminAuditPostgresTest extends PostgresContainerTest {
 
         queryService.getForAdmin(companyId);
         userService.getUserDetailForAdmin(member.getId());
-        PageResponse<AdminUserListResponse> page = userService.getUserListForAdmin(PageRequest.of(0, 100));
+        PageResponse<AdminUserListResponse> page = userService.getUserListForAdmin(null, PageRequest.of(0, 100));
 
         List<AuditLog> rows = newRows();
         assertThat(rows).extracting(AuditLog::getAction).containsExactly(
@@ -249,7 +249,7 @@ class AdminAuditPostgresTest extends PostgresContainerTest {
     void adminUserList_emptyPage() {
         actAsAdminFrom(ADMIN_IP);
 
-        PageResponse<AdminUserListResponse> page = userService.getUserListForAdmin(PageRequest.of(100_000, 30));
+        PageResponse<AdminUserListResponse> page = userService.getUserListForAdmin(null, PageRequest.of(100_000, 30));
 
         assertThat(page.getContent()).isEmpty();
         assertThat(newRows()).singleElement().satisfies(row -> {
@@ -364,7 +364,7 @@ class AdminAuditPostgresTest extends PostgresContainerTest {
         updateService.revokeBusinessVerificationByAdmin(companyId, reason);
         queryService.getForAdmin(companyId);
         userService.getUserDetailForAdmin(member.getId());
-        userService.getUserListForAdmin(PageRequest.of(0, 100));
+        userService.getUserListForAdmin(null, PageRequest.of(0, 100));
         SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
         mockMvc.perform(get("/api/v1/admin/users/{userId}", owner.getId()).with(as(member)))

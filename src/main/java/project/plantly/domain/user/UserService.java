@@ -102,10 +102,11 @@ public class UserService {
     //회원 목록 조회 - 관리자용
     // 이번 페이지에 실린 정보주체 id 를 응답 순서대로 detail 에 남긴다(빈 페이지면 "ids=").
     // 페이지 크기는 spring.data.web.pageable.max-page-size=100 이 상한이라 AuditDetail 길이 상한 안에 든다.
+    // 검색어(keyword)는 감사 로그에 남기지 않는다 — 이메일·이름 자체라 감사 로그에 두지 않기로 한 정보다. 결과 id 만 남긴다.
     @Transactional
-    public PageResponse<AdminUserListResponse> getUserListForAdmin (Pageable pageable){
+    public PageResponse<AdminUserListResponse> getUserListForAdmin (String keyword, Pageable pageable){
 
-        Page<AdminUserListResponse> users = qUserRepository.getAdminUsers(pageable);
+        Page<AdminUserListResponse> users = qUserRepository.getAdminUsers(keyword, pageable);
 
         PageResponse<AdminUserListResponse> response =
                 PageResponse.of(users.getContent(), users.getTotalElements(), pageable);
