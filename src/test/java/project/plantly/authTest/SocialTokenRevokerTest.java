@@ -3,6 +3,9 @@ package project.plantly.authTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
@@ -26,6 +29,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 // 연동 해제의 실제 HTTP 형태(주소·폼 파라미터)와 응답 판정. 흐름 테스트는 이 빈을 가짜로 바꾸므로 HTTP 는 여기서만 본다.
 // MockRestServiceServer 로 붙이므로 외부 네트워크는 타지 않는다.
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("SocialTokenRevoker: 제공자 연동 해제 호출")
 class SocialTokenRevokerTest {
 
@@ -60,14 +64,17 @@ class SocialTokenRevokerTest {
     }
 
     @Test
-    @DisplayName("네이버: HTTP 200 이어도 본문이 오류면 실패(false) — 예외를 던지지 않는다")
-    void naverErrorBody() {
+    @DisplayName("네이버: HTTP 200 이어도 본문이 오류면 실패(false) — 예외를 던지지 않고, 로그엔 오류 토큰만 남긴다")
+    void naverErrorBody(CapturedOutput output) {
         server.expect(requestTo("https://nid.naver.com/oauth2.0/token"))
-                .andRespond(withSuccess("{\"error\":\"invalid_request\",\"error_description\":\"no valid data\"}",
+                .andRespond(withSuccess("{\"error\":\"invalid_request\",\"error_description\":\"body-secret-7731\"}",
                         MediaType.APPLICATION_JSON));
 
         assertThat(revoker.revoke(SocialProvider.NAVER, client("naver", "naver-id", "naver-secret", "naver-token")))
                 .isFalse();
+        assertThat(output.getAll())
+                .contains("provider=NAVER error=invalid_request")
+                .doesNotContain("body-secret-7731");
     }
 
     @Test
@@ -85,15 +92,18 @@ class SocialTokenRevokerTest {
     }
 
     @Test
-    @DisplayName("구글: 4xx 면 실패(false) — 예외를 던지지 않는다")
-    void googleError() {
+    @DisplayName("구글: 4xx 면 실패(false) — 예외를 던지지 않고, 로그엔 응답 본문 대신 상태 코드만 남긴다")
+    void googleError(CapturedOutput output) {
         server.expect(requestTo("https://oauth2.googleapis.com/revoke"))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"error\":\"invalid_token\"}"));
+                        .body("{\"error\":\"invalid_token\",\"error_description\":\"body-secret-7731\"}"));
 
         assertThat(revoker.revoke(SocialProvider.GOOGLE, client("google", "google-id", "google-secret", "google-token")))
                 .isFalse();
+        assertThat(output.getAll())
+                .contains("provider=GOOGLE status=400")
+                .doesNotContain("body-secret-7731");
     }
 
     private static OAuth2AuthorizedClient client(String registrationId, String clientId, String secret, String token) {

@@ -62,7 +62,7 @@ public class OAuth2LoginFailureHandler implements AuthenticationFailureHandler {
 
         // 판정 결과(정지·이메일 충돌)는 정상 흐름이다. 그 밖의 실패만 원인을 남긴다.
         if (code == SocialLoginErrorCode.SOCIAL_LOGIN_FAILED) {
-            log.warn("소셜 로그인 실패: {}", exception.getMessage());
+            log.warn("소셜 로그인 실패: {}", SocialLoginErrorCode.describeForLog(exception));
         }
 
         response.sendRedirect(frontendUrl("/login").queryParam("error", code.name()).toUriString());

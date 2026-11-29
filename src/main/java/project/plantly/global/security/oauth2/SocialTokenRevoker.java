@@ -7,7 +7,9 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import project.plantly.domain.auth.social.SocialProvider;
+import project.plantly.global.logging.RedactedThrowable;
 
 import java.util.Map;
 
@@ -32,19 +34,25 @@ public class SocialTokenRevoker {
     }
 
     public boolean revoke(SocialProvider provider, OAuth2AuthorizedClient client) {
+        // 실패 로그에 예외 메시지·응답 본문은 쓰지 않는다 — RestClient 예외 메시지에는 제공자 응답 본문이 그대로 붙는다.
         try {
-            switch (provider) {
+            return switch (provider) {
                 case NAVER -> revokeNaver(client);
-                case GOOGLE -> revokeGoogle(client);
-            }
-            return true;
+                case GOOGLE -> {
+                    revokeGoogle(client);
+                    yield true;
+                }
+            };
+        } catch (RestClientResponseException e) {
+            log.warn("소셜 연동 해제 실패 provider={} status={}", provider, e.getStatusCode().value());
+            return false;
         } catch (RuntimeException e) {
-            log.warn("소셜 연동 해제 실패 provider={}: {}", provider, e.getMessage());
+            log.warn("소셜 연동 해제 실패 provider={}: {}", provider, RedactedThrowable.summaryOf(e));
             return false;
         }
     }
 
-    private void revokeNaver(OAuth2AuthorizedClient client) {
+    private boolean revokeNaver(OAuth2AuthorizedClient client) {
         ClientRegistration registration = client.getClientRegistration();
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "delete");
@@ -60,9 +68,11 @@ public class SocialTokenRevoker {
                 .retrieve()
                 .body(Map.class);
         if (body == null || !"success".equals(body.get("result"))) {
-            throw new IllegalStateException("네이버 연동 해제 응답이 성공이 아니다: error="
-                    + (body == null ? null : body.get("error")));
+            // error 는 OAuth 오류 토큰(invalid_request 등)이라 그것만 남긴다. error_description 등 본문 나머지는 남기지 않는다.
+            log.warn("소셜 연동 해제 실패 provider=NAVER error={}", body == null ? null : body.get("error"));
+            return false;
         }
+        return true;
     }
 
     private void revokeGoogle(OAuth2AuthorizedClient client) {
