@@ -25,9 +25,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // 자체 로그인을 끈 상태(운영 기본값)의 동작.
 //
-// 스프링 컨텍스트를 띄우지 않고 필터만 건다. @TestPropertySource 로 값만 바꾼 컨텍스트를 하나 더 만들면
-// 같은 H2 메모리 DB(jdbc:h2:mem:plantly)를 쓰는 다른 컨텍스트의 create-drop 과 엇갈려 다른 테스트의 테이블이
-// 사라진다(실제로 UploadSizeLimitAcceptanceTest 가 깨졌다). 테스트 프로파일은 기존 인수 테스트 때문에 true 다.
+// 스프링 컨텍스트를 띄우지 않고 필터만 건다. 값 하나 때문에 컨텍스트를 새로 만들 이유가 없다.
+// (예전에는 모든 컨텍스트가 H2 메모리 DB 하나를 같이 써서, 컨텍스트를 더 만들면 다른 테스트의 테이블이 사라지는 문제도 있었다.
+//  지금은 컨텍스트마다 DB 가 따로라 그 문제는 없다 — application-test.properties 참고.)
+// 테스트 프로파일은 기존 인수 테스트 때문에 true 다.
 // SecurityConfig 쪽 배선은 "false 면 CsrfFilter 앞에 이 필터를 넣는다" 한 줄이다.
 class LocalLoginDisabledTest {
 
