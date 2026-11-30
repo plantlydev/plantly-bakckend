@@ -73,6 +73,11 @@ public class SecurityConfig {
     @Value("${app.auth.local-login-enabled}")
     private boolean localLoginEnabled;
 
+    // 세션 쿠키의 secure 와 같은 값을 CSRF 쿠키에도 쓴다(운영 true). 쿠키 정책을 한 곳에서 정하려고 같은 키를 읽는다.
+    // CookieCsrfTokenRepository 기본은 request.isSecure() 인데, 운영은 앞단 프록시와 Spring 사이가 http 라 꺼진다.
+    @Value("${server.servlet.session.cookie.secure:false}")
+    private boolean secureCookies;
+
     private final ObjectMapper objectMapper;
 
     // 세션 재검증(SessionUserRevalidationFilter)이 요청마다 사용자 상태·역할을 다시 읽는 데 쓴다.
@@ -86,7 +91,7 @@ public class SecurityConfig {
 
                 // CSRF: SPA 대응 - 토큰을 읽을 수 있는 쿠키(XSRF-TOKEN)로 발급
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRepository(csrfTokenRepository())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
 
                 // AuthenticationManager 를 HttpSecurity 에 명시하지 않는다. 명시하면 각 설정(oauth2Login 등)이
@@ -107,7 +112,6 @@ public class SecurityConfig {
                         // 소셜 가입 화면의 API. 로그인 전에 호출되고, 근거는 세션의 가입 대기 정보다(없으면 401 SIGNUP_SESSION_EXPIRED).
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/social/pending").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/social/signup").permitAll()
-                        .requestMatchers("/h2-console/**").permitAll()
                         // 인증 옵션 목록은 누구에게나 허용 — 검색 필터 패널은 비로그인도 쓴다.
                         // (/api/v1/admin/certifications 와 경로가 달라 관리자 경로는 영향 없다)
                         .requestMatchers(HttpMethod.GET, "/api/v1/certifications").permitAll()
@@ -183,10 +187,9 @@ public class SecurityConfig {
                 // 필터 단계 인증/인가 실패를 동일 ApiResponse 포맷으로 매핑
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .accessDeniedHandler(accessDeniedHandler))
-
-                // h2-console iframe 렌더링 허용 (로컬 개발용)
-                .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
+                        .accessDeniedHandler(accessDeniedHandler));
+        // X-Frame-Options 는 기본값(DENY)을 쓴다. 예전엔 h2-console iframe 때문에 sameOrigin 으로 풀었지만
+        // H2 는 이제 테스트 클래스패스에만 있고 콘솔을 쓰는 곳이 없다.
 
         // 자체 로그인이 꺼져 있으면 로그인·회원가입 API 를 404 로 막는다(LocalLoginDisabledFilter).
         // 위 permitAll 은 켜져 있을 때를 위한 것이고, 꺼져 있으면 요청이 그 규칙까지 가지 않는다.
@@ -212,6 +215,12 @@ public class SecurityConfig {
     @Bean
     public SecurityContextRepository securityContextRepository() {
         return new HttpSessionSecurityContextRepository();
+    }
+
+    private CookieCsrfTokenRepository csrfTokenRepository() {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setCookieCustomizer(cookie -> cookie.secure(secureCookies));
+        return repository;
     }
 
     @Bean
