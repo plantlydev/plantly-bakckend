@@ -155,7 +155,7 @@ public class CompanyController {
     @GetMapping("/api/v1/companies")
     public ApiResponse<PageResponse<CompanySummary>> searchCompanies(@AuthenticationPrincipal UserPrincipal principal,
                                                                      @ModelAttribute CompanySearchRequest request,
-                                                                     @PageableDefault(size = 20) Pageable pageable) {
+                                                                     @PageableDefault(size = 24) Pageable pageable) {
         // 인증은 선택: 로그인 상태면 카드마다 좋아요/즐겨찾기 여부를 채우고, 익명이면 principal=null → 전부 false.
         Long viewerId = (principal == null) ? null : principal.getUser().getId();
         return ApiResponse.success(companyQueryService.search(request.toCriteria(), pageable, viewerId));
@@ -184,7 +184,7 @@ public class CompanyController {
     // 단일 세그먼트 'my' 라 공개 상세(/{id})보다 먼저 매칭된다(SecurityConfig 에서도 /{id} permitAll 앞에 인증 규칙을 둔다).
     @GetMapping("/api/v1/companies/my")
     public ApiResponse<PageResponse<CompanySummary>> getMyCompanies(@AuthenticationPrincipal UserPrincipal principal,
-                                                                    @PageableDefault(size = 20) Pageable pageable) {
+                                                                    @PageableDefault(size = 24) Pageable pageable) {
         return ApiResponse.success(companyQueryService.listMyCompanies(principal.getUser().getId(), pageable));
     }
 
@@ -193,7 +193,7 @@ public class CompanyController {
     // 별도 경로로 둔다(정렬 키 f.created_at 도 검색 쿼리엔 없다). 'my' 와 같은 단일 세그먼트라 /{id} 보다 먼저 매칭된다.
     @GetMapping("/api/v1/companies/favorites")
     public ApiResponse<PageResponse<CompanySummary>> getMyFavorites(@AuthenticationPrincipal UserPrincipal principal,
-                                                                    @PageableDefault(size = 20) Pageable pageable) {
+                                                                    @PageableDefault(size = 24) Pageable pageable) {
         return ApiResponse.success(companyQueryService.listMyFavorites(principal.getUser().getId(), pageable));
     }
 

@@ -67,7 +67,7 @@ public class AdminCompanyController {
     @GetMapping("/api/v1/admin/companies")
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<PageResponse<AdminCompanySummary>> listCompaniesByAdmin(@ModelAttribute AdminCompanySearchRequest request,
-                                                                               @PageableDefault(size = 20) Pageable pageable) {
+                                                                               @PageableDefault(size = 24) Pageable pageable) {
         return ApiResponse.success(companyQueryService.listForAdmin(request.toCriteria(), pageable));
     }
 

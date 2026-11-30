@@ -11,14 +11,14 @@ import java.util.List;
 /**
  * 정족수 패딩.
  *
- * <p>페이징 엔드포인트 4개가 전부 {@code @PageableDefault(size = 20)} 이다. 그런데 페이지네이션은
+ * <p>페이징 엔드포인트 4개가 전부 {@code @PageableDefault(size = 24)} 이다. 그런데 페이지네이션은
  * <b>테이블이 아니라 뷰마다</b> 검증해야 한다 — 회사를 아무리 많이 넣어도 그게 전부 관리자 등록이면
  * {@code /companies/my} 는 여전히 한 페이지다. 그래서 소유자별 정족수를 따로 만든다.
  *
  * <ul>
  *   <li>P01~P12 — U1 자가등록. 계약 케이스의 U1 소유분과 합쳐 {@code /companies/my} 가
  *       {@code ?size=5} 에서 3페이지 이상 나온다.</li>
- *   <li>P13~P24 — 관리자 등록. 공개 목록을 기본 size=20 에서 3페이지까지 밀어 올린다.</li>
+ *   <li>P13~P24 — 관리자 등록. 공개 목록을 기본 size=24 에서 2페이지 이상으로 밀어 올린다.</li>
  * </ul>
  *
  * <p>케이스 회사와 달리 이름에 코드를 붙이지 않는다 — 목록 화면이 실제 서비스처럼 보여야 훑어보며
@@ -33,7 +33,7 @@ public class SeedPadding {
     /** U1 이 자가등록으로 소유하는 패딩 수. 케이스 소유분(C01/C02/D06)과 합쳐 /companies/my 를 채운다. */
     private static final int OWNED_COUNT = 12;
 
-    /** 관리자 등록 패딩 수. 공개 목록 정족수(케이스 공개분 + 이 수 >= 41)를 맞춘다. */
+    /** 관리자 등록 패딩 수. 공개 목록 정족수(공개분 합계 > 24, 현재 44건)를 맞춘다. */
     private static final int ADMIN_COUNT = 12;
 
     private final SeedCompanyFactory companies;
@@ -73,7 +73,7 @@ public class SeedPadding {
 
             adminRegistered.add(new SeedCompanyRef(code(sequence), companyId, null,
                     "정족수 패딩(관리자 등록, " + (filled ? "잘 채운 모양" : "최소 모양")
-                            + "). 공개 목록을 기본 size=20 기준 3페이지까지 채운다"));
+                            + "). 공개 목록을 기본 size=24 기준 2페이지 이상으로 채운다"));
         }
 
         log.info("[seed] 패딩 회사 {}건 생성 (U1 소유 {}, 관리자 등록 {})",
