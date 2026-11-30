@@ -6,6 +6,8 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -62,14 +64,9 @@ public class ProdSettingsGuard implements EnvironmentPostProcessor, Ordered {
         }
 
         String baseUrl = environment.getProperty("app.frontend.base-url");
-        if (StringUtils.hasText(baseUrl)) {
-            if (!baseUrl.startsWith("https://")) {
-                problems.add("APP_BASE_URL 은 https:// 로 시작해야 합니다 (현재: " + baseUrl + ")");
-            }
-            if (baseUrl.endsWith("/")) {
-                // redirect-uri 가 base-url + "/login/oauth2/code/..." 라 // 가 생겨 콘솔 등록값과 어긋난다.
-                problems.add("APP_BASE_URL 끝에 / 를 붙이지 마세요 (현재: " + baseUrl + ")");
-            }
+        if (StringUtils.hasText(baseUrl) && !isOrigin(baseUrl)) {
+            problems.add("APP_BASE_URL 은 https://호스트[:포트] 형식이어야 합니다 — 경로·끝 슬래시·쿼리·프래그먼트·사용자 정보 불가 (현재: "
+                    + baseUrl + ")");
         }
 
         if (environment.getProperty("app.nts.fake", Boolean.class, false)) {
@@ -79,6 +76,32 @@ public class ProdSettingsGuard implements EnvironmentPostProcessor, Ordered {
             problems.add("운영은 소셜 로그인 전용입니다. app.auth.local-login-enabled 를 켤 수 없습니다");
         }
         return problems;
+    }
+
+    /**
+     * 사이트 주소가 출처(origin) 하나인지 본다: {@code https://호스트} 또는 {@code https://호스트:포트}.
+     * 이 값 뒤에 "/login/oauth2/code/..." 를 붙여 redirect-uri 를 만들고 로그인 후 이동 주소로도 쓰므로,
+     * 경로·끝 슬래시가 있으면 콘솔 등록값과 어긋나고, 쿼리·프래그먼트가 있으면 붙인 경로가 그 안으로 들어가 버린다.
+     * 문자열 접두사가 아니라 URI 로 파싱해서 본다 — "https://a.com@evil.com" 같은 사용자 정보 주소도 걸러진다.
+     */
+    static boolean isOrigin(String value) {
+        URI uri;
+        try {
+            uri = new URI(value);
+        } catch (URISyntaxException e) {
+            return false;   // 공백·줄바꿈이 섞인 값도 여기서 걸린다(환경변수 끝의 개행 등)
+        }
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) {
+            return false;   // http, "https:host" 같은 불투명 URI, 호스트 없는 주소
+        }
+        int port = uri.getPort();
+        if (port == 0 || port > 65535) {
+            return false;
+        }
+        // 호스트와 포트만으로 다시 조립한 주소와 글자 그대로 같아야 한다. 경로("/" 포함)·쿼리·프래그먼트·사용자 정보는
+        // 물론, 빈 구분자만 남은 "https://host?", "https://host#", "https://host:" 도 여기서 어긋나 걸린다.
+        String origin = "https://" + uri.getHost() + (port == -1 ? "" : ":" + port);
+        return value.equals(origin);
     }
 
     // 설정 파일 처리(ConfigDataEnvironmentPostProcessor)가 끝난 뒤에 돌아야 prod 프로파일과 그 값이 보인다.

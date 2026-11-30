@@ -2,6 +2,8 @@ package project.plantly.globalTest;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -55,15 +57,47 @@ class ProdSettingsGuardTest {
                 .hasMessageContaining("APP_BASE_URL");
     }
 
-    @Test
-    @DisplayName("사이트 주소는 https 로 시작하고 끝에 / 가 없어야 한다 (redirect-uri 가 콘솔 등록값과 어긋나지 않게)")
-    void baseUrlMustBeHttpsWithoutTrailingSlash() throws IOException {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "https://beta.plantly.co.kr",
+            "https://plantly.co.kr",
+            "https://beta.plantly.co.kr:8443",
+    })
+    @DisplayName("사이트 주소는 https://호스트[:포트] 형식만 통과한다")
+    void originFormIsAccepted(String baseUrl) {
+        assertThatCode(() -> guard.postProcessEnvironment(
+                prodEnvironment(with("APP_BASE_URL", baseUrl), "prod"), new SpringApplication()))
+                .doesNotThrowAnyException();
+    }
+
+    // redirect-uri 는 이 값 + "/login/oauth2/code/..." 다. 경로·슬래시가 있으면 콘솔 등록값과 어긋나고,
+    // 쿼리·프래그먼트가 있으면 붙인 경로가 그 안으로 들어간다. 사용자 정보 주소는 실제 호스트를 속인다.
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "http://beta.plantly.co.kr",                 // https 아님
+            "beta.plantly.co.kr",                        // 스킴 없음
+            "https:beta.plantly.co.kr",                  // 호스트 없는 불투명 URI
+            "https://beta.plantly.co.kr/",               // 끝 슬래시
+            "https://beta.plantly.co.kr/app",            // 경로
+            "https://beta.plantly.co.kr/app/",           // 경로 + 끝 슬래시
+            "https://beta.plantly.co.kr?ref=naver",      // 쿼리
+            "https://beta.plantly.co.kr/app?ref=naver",  // 경로 + 쿼리
+            "https://beta.plantly.co.kr?",               // 빈 쿼리 구분자
+            "https://beta.plantly.co.kr#top",            // 프래그먼트
+            "https://beta.plantly.co.kr#",               // 빈 프래그먼트 구분자
+            "https://user:pw@beta.plantly.co.kr",        // 사용자 정보
+            "https://beta.plantly.co.kr@evil.example",   // 사용자 정보로 호스트 속이기
+            "https://beta.plantly.co.kr:",               // 빈 포트
+            "https://beta.plantly.co.kr:99999",          // 범위 밖 포트
+            "https://beta.plantly.co.kr\n",              // 환경변수 끝 개행
+            " https://beta.plantly.co.kr",               // 앞 공백
+    })
+    @DisplayName("사이트 주소에 경로·끝 슬래시·쿼리·프래그먼트·사용자 정보가 있거나 https 가 아니면 부팅을 막는다")
+    void nonOriginIsRejected(String baseUrl) {
         assertThatThrownBy(() -> guard.postProcessEnvironment(
-                prodEnvironment(with("APP_BASE_URL", "http://beta.plantly.co.kr"), "prod"), new SpringApplication()))
-                .hasMessageContaining("https://");
-        assertThatThrownBy(() -> guard.postProcessEnvironment(
-                prodEnvironment(with("APP_BASE_URL", "https://beta.plantly.co.kr/"), "prod"), new SpringApplication()))
-                .hasMessageContaining("끝에 /");
+                prodEnvironment(with("APP_BASE_URL", baseUrl), "prod"), new SpringApplication()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https://호스트[:포트]");
     }
 
     @Test
