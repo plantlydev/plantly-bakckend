@@ -44,7 +44,7 @@ public class SeedManifestWriter {
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String HOW_TO_RUN =
             "./gradlew bootRun --args='--spring.profiles.active=local,seed --app.seed.reset=true'";
-    private static final int DEFAULT_PAGE_SIZE = 20;
+    private static final int DEFAULT_PAGE_SIZE = 24;
 
     private final CompanyRepository companyRepository;
     private final CompanyVerificationRepository verificationRepository;

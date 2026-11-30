@@ -293,7 +293,7 @@ public class CompanyApiDocs {
                 parameterWithName("industryIds").optional().description("산업군 ID 목록 (선택 중 하나라도 보유)"),
                 parameterWithName("categoryIds").optional().description("카테고리 ID 목록 (대분류 선택 시 후손 서브트리까지 매칭)"),
                 parameterWithName("page").optional().description("페이지 번호 (1-base 입력)"),
-                parameterWithName("size").optional().description("페이지 크기 (기본 20, 최대 100)")
+                parameterWithName("size").optional().description("페이지 크기 (기본 24, 최대 100)")
         };
     }
 
@@ -302,7 +302,7 @@ public class CompanyApiDocs {
     public static ParameterDescriptor[] companyMyQueryParameters() {
         return new ParameterDescriptor[]{
                 parameterWithName("page").optional().description("페이지 번호 (1-base 입력)"),
-                parameterWithName("size").optional().description("페이지 크기 (기본 20)")
+                parameterWithName("size").optional().description("페이지 크기 (기본 24)")
         };
     }
 
@@ -399,7 +399,7 @@ public class CompanyApiDocs {
                 parameterWithName("companyName").optional().description("회사명 부분일치"),
                 parameterWithName("ownerUserId").optional().description("소유자 유저 ID 정확 일치"),
                 parameterWithName("page").optional().description("페이지 번호 (1-base 입력)"),
-                parameterWithName("size").optional().description("페이지 크기 (기본 20)")
+                parameterWithName("size").optional().description("페이지 크기 (기본 24)")
         };
     }
 
