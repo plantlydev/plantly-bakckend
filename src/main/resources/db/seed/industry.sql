@@ -4,7 +4,7 @@
 --        (필요 시 ksic 매핑 컬럼을 nullable 로 후속 추가)
 --  slug = URL 슬러그. icon_url / description 은 미시드(생략 → NULL).
 --  실행: ApplicationRunner > ResourceDatabasePopulator (category.sql 과 동일).
---        ddl-auto 가 industry 테이블 생성 후, 컨텍스트 기동 완료 시점에 로드됨.
+--        Flyway 가 industry 테이블 생성 후, 컨텍스트 기동 완료 시점에 로드됨.
 --  멱등: ON CONFLICT DO NOTHING. slug / industry_name 의 UNIQUE 제약
 --        (@Column(unique=true))에 의존함.
 -- =====================================================================

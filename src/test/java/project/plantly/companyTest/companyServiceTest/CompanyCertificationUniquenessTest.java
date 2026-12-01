@@ -28,8 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 인증 링크의 부분 유니크 인덱스 검증 — 실제 Postgres 에서만 의미가 있는 테스트.
  *
  * <p>H2 로 도는 슬라이스({@code CompanyLinkWriterTest})는 쓰기 경로가 중복을 접어 넣는지까지만 볼 수 있다.
- * "일반 인증은 마스터당 1건, 기타는 이름당 1건"이라는 유일성 자체는 {@code CompanyCertificationIndexInitializer}
- * 가 만든 부분 인덱스가 DB 에서 강제하므로, 그게 실제로 물리는지는 여기서 확인한다.
+ * "일반 인증은 마스터당 1건, 기타는 이름당 1건"이라는 유일성 자체는 Flyway 마이그레이션(V1__init_schema)이
+ * 만든 부분 인덱스가 DB 에서 강제하므로, 그게 실제로 물리는지는 여기서 확인한다.
  */
 @Transactional
 @DisplayName("인증 링크 유일성: 일반은 마스터당 1건, 기타는 이름당 1건 (Postgres 부분 인덱스)")
