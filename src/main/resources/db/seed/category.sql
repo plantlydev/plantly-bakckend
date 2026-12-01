@@ -3,10 +3,10 @@
 --  출처: 01_플랜틀리_MVP홈페이지_기능정의서_세부.xlsx > Sheet1!B4:D25
 --  slug = URL 슬러그. 부모 연결은 slug 셀프 조인으로 해석(ID 하드코딩 없음).
 --  실행: ApplicationRunner > ResourceDatabasePopulator (country/region 과 동일).
---        ddl-auto 가 category 테이블 생성 후, 컨텍스트 기동 완료 시점에 로드됨.
+--        Flyway 가 category 테이블 생성 후, 컨텍스트 기동 완료 시점에 로드됨.
 --  멱등: ON CONFLICT DO NOTHING. slug 의 UNIQUE 제약(@Column(unique=true))에 의존함.
---        UNIQUE 제약이 없으면 재기동 시 중복 적재되므로, dev ddl-auto 가
---        create/update 로 UNIQUE 인덱스를 실제 생성하는지 확인할 것.
+--        UNIQUE 제약이 없으면 재기동 시 중복 적재되므로, 마이그레이션에서 이 제약을
+--        빼지 말 것(V1__init_schema 의 category_slug_key).
 -- =====================================================================
 
 -- ---------- depth 1 : 대분류 (4건) ----------

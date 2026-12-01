@@ -48,7 +48,7 @@ public class CompanyChildWriter {
     // null/빈 리스트를 넘기면 삭제만 수행(= 전부 비우기)된다.
     //
     // 태그·소재·장비·연락처·레퍼런스는 삭제 뒤 flush 한다. 이 테이블들엔 유니크 인덱스(이름 / 대표 1건)가 걸려 있는데
-    // (CompanyNameListIndexInitializer, CompanyRepresentativeIndexInitializer), 파생 delete 는 DELETE 를 flush 까지
+    // (V1__init_schema 의 ux_company_*_name, ux_company_*_representative), 파생 delete 는 DELETE 를 flush 까지
     // 미루고 IDENTITY PK 의 INSERT 는 persist 즉시 나간다. 그대로 두면 "기존 항목을 그대로 둔 채 하나 추가" 하거나
     // "기존 대표를 새 대표로 바꾸는" 교체가 옛 행이 남은 채 INSERT 되어 인덱스에 물린다. (CompanyLinkWriter 와 같은 이유)
 
@@ -119,7 +119,7 @@ public class CompanyChildWriter {
 
     // 이름 목록(태그·소재·장비) 정규화: 앞뒤 공백을 걷어내고, 대소문자만 다른 같은 이름은 첫 번째만 남긴다(순서 유지).
     // 같은 이름이 또 오는 건 대개 입력 실수라 거절하지 않고 조용히 합친다 — 링크 교체의 중복 제거와 같은 태도.
-    // DB 의 (company_id, lower(btrim(이름))) 유니크 인덱스와 같은 기준이다(CompanyNameListIndexInitializer).
+    // DB 의 (company_id, lower(btrim(이름))) 유니크 인덱스와 같은 기준이다(V1__init_schema 의 ux_company_*_name).
     // 빈 항목은 컨트롤러 검증(@NotBlank)이 먼저 막지만, 검증을 안 거치는 호출(시드 등)에 대비해 건너뛴다.
     private static List<String> distinctNames(List<String> names) {
         if (names == null) {

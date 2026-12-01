@@ -14,8 +14,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 사업자번호 활성 유니크(부분 인덱스) 통합 테스트. soft delete 하에서 삭제된 회사의 번호는 재사용 가능하고
- * 활성 회사끼리는 유일해야 한다는 계약을, 실제 Postgres 에서 {@link project.plantly.global.config.CompanyBusinessNumberIndexInitializer}
- * 가 만든 부분 인덱스로 검증한다. (H2 는 부분 인덱스 미지원이라 이 계약은 PG 통합 테스트 전용)
+ * 활성 회사끼리는 유일해야 한다는 계약을, 실제 Postgres 에서 Flyway 마이그레이션(V1__init_schema)이
+ * 만든 부분 인덱스로 검증한다. (H2 는 부분 인덱스 미지원이라 이 계약은 PG 통합 테스트 전용)
  */
 @Transactional
 @DisplayName("company.business_number: 활성 행 부분 유니크")

@@ -167,7 +167,7 @@ public class CompanyVerificationWriter {
      *
      * <p>중복 검사와 저장을 한 트랜잭션에 묶지만, 이것만으로 동시성이 완전히 막히지는 않는다. 인증 시점엔
      * 아직 회사가 없어서 두 사용자가 같은 번호로 동시에 인증하면 둘 다 통과할 수 있다. 최종 방어선은
-     * 회사 등록 시점의 활성 부분 유니크 인덱스다({@code CompanyBusinessNumberIndexInitializer}).
+     * 회사 등록 시점의 활성 부분 유니크 인덱스다(V1__init_schema 의 {@code ux_company_business_number_active}).
      *
      * <p>시도 기록은 여기서 하지 않는다 — 중복으로 던지면 이 트랜잭션이 롤백돼 함께 사라지기 때문이다. 결말(VALID/DUPLICATE)은
      * 서비스가 {@link #completeAttempt} 로 따로 채운다.

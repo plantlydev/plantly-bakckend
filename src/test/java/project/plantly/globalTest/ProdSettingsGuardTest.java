@@ -3,10 +3,12 @@ package project.plantly.globalTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.ResourcePropertySource;
 import project.plantly.global.config.ProdSettingsGuard;
@@ -40,8 +42,44 @@ class ProdSettingsGuardTest {
         assertThat(environment.getProperty("server.servlet.session.cookie.secure")).isEqualTo("true");
         assertThat(environment.getProperty("spring.jpa.properties.hibernate.show_sql")).isEqualTo("false");
         assertThat(environment.getProperty("logging.level.org.hibernate.orm.jdbc.bind")).isEqualTo("OFF");
-        assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("none");
         assertThat(environment.getProperty("app.cors.allowed-origins")).isEqualTo("https://beta.plantly.co.kr");
+        // 스키마는 Flyway 만 바꾼다
+        assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+        assertThat(environment.getProperty("spring.flyway.enabled")).isEqualTo("true");
+        assertThat(environment.getProperty("spring.flyway.baseline-on-migrate")).isEqualTo("false");
+        assertThat(environment.getProperty("spring.flyway.clean-disabled")).isEqualTo("true");
+    }
+
+    // 운영 파일은 맞아도, 배포 환경변수 하나로 Hibernate·Flyway 가 운영 DB 를 직접 바꾸는 쪽으로 뒤집힐 수 있다.
+    // 실제 부팅처럼 OS 환경변수 형태(SPRING_JPA_HIBERNATE_DDL_AUTO 등)로 얹어 확인한다.
+    @ParameterizedTest(name = "{0}={1}")
+    @CsvSource({
+            "SPRING_JPA_HIBERNATE_DDL_AUTO, update,  spring.jpa.hibernate.ddl-auto=validate",
+            "SPRING_JPA_HIBERNATE_DDL_AUTO, create,  spring.jpa.hibernate.ddl-auto=validate",
+            "SPRING_JPA_HIBERNATE_DDL_AUTO, none,    spring.jpa.hibernate.ddl-auto=validate",
+            "SPRING_FLYWAY_ENABLED,             false, spring.flyway.enabled=true",
+            "SPRING_FLYWAY_BASELINE_ON_MIGRATE, true,  spring.flyway.baseline-on-migrate=false",
+            "SPRING_FLYWAY_CLEAN_DISABLED,      false, spring.flyway.clean-disabled=true",
+            "SPRING_FLYWAY_CLEAN_DISABLED,      ture,  spring.flyway.clean-disabled=true",
+    })
+    @DisplayName("스키마 관리 설정이 환경변수로 뒤집히면 부팅을 막는다")
+    void schemaOwnershipOverrideIsRejected(String envName, String value, String expected) throws IOException {
+        StandardEnvironment environment = prodEnvironment(COMPLETE_ENV, "prod");
+        environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("os-env", Map.of(envName, value)));
+
+        assertThatThrownBy(() -> guard.postProcessEnvironment(environment, new SpringApplication()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(expected);
+    }
+
+    @Test
+    @DisplayName("ddl-auto 값의 대소문자·앞뒤 공백은 같은 값으로 본다 (Hibernate 와 같은 해석)")
+    void ddlAutoValidateIgnoresCaseAndSpaces() throws IOException {
+        StandardEnvironment environment = prodEnvironment(COMPLETE_ENV, "prod");
+        environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("os-env",
+                Map.of("SPRING_JPA_HIBERNATE_DDL_AUTO", " VALIDATE ")));
+
+        assertThatCode(() -> guard.postProcessEnvironment(environment, new SpringApplication())).doesNotThrowAnyException();
     }
 
     @Test

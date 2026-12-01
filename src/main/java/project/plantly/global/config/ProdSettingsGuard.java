@@ -21,6 +21,9 @@ import java.util.Set;
  * 이 점검보다 접속 오류가 먼저 터진다. 여기서는 설정 파일과 환경변수를 다 읽은 직후, 빈을 만들기 전에 돈다.
  * 실패 사유는 한 번에 모아 보여 준다 — 하나 고치고 다시 띄우는 일을 반복하지 않게.
  *
+ * <p>스키마 관리 설정(ddl-auto=validate, Flyway 켬, baseline-on-migrate 끔, clean 막음)도 여기서 강제한다.
+ * 빈을 만들기 전이라 Flyway 마이그레이션이나 Hibernate 의 스키마 처리가 DB 에 닿기 전에 막힌다.
+ *
  * <p>여기서 보지 않는 비밀값: 소셜 키(OAuth2ClientConfig·부트), 국세청 키(NtsConfig), 재가입 키(RejoinProperties)는
  * 프로파일과 무관하게 이미 부팅을 막는다.
  */
@@ -75,7 +78,41 @@ public class ProdSettingsGuard implements EnvironmentPostProcessor, Ordered {
         if (environment.getProperty("app.auth.local-login-enabled", Boolean.class, false)) {
             problems.add("운영은 소셜 로그인 전용입니다. app.auth.local-login-enabled 를 켤 수 없습니다");
         }
+
+        checkSchemaOwnership(environment, problems);
         return problems;
+    }
+
+    /**
+     * 운영 스키마는 Flyway 만 바꾼다. 아래 넷 중 하나라도 어긋나면 Hibernate 나 Flyway 가 운영 DB 를 직접 바꾸거나
+     * (update·create, clean) 어긋난 스키마를 받아들인 채(baseline) 뜬다. 이 점검은 빈을 만들기 전에 돌므로
+     * Flyway 마이그레이션·Hibernate 스키마 처리보다 먼저 부팅을 막는다.
+     * 기본값은 스프링 부트의 기본값과 같게 둔다 — 키가 아예 없을 때 부트가 실제로 쓰는 값으로 판단한다.
+     */
+    private static void checkSchemaOwnership(ConfigurableEnvironment environment, List<String> problems) {
+        String ddlAuto = environment.getProperty("spring.jpa.hibernate.ddl-auto");
+        if (ddlAuto == null || !"validate".equalsIgnoreCase(ddlAuto.trim())) {
+            problems.add("운영은 spring.jpa.hibernate.ddl-auto=validate 여야 합니다 — 스키마는 Flyway 만 바꿉니다 (현재: "
+                    + ddlAuto + ", SPRING_JPA_HIBERNATE_DDL_AUTO 확인)");
+        }
+        requireFlag(environment, "spring.flyway.enabled", true, true, problems);
+        requireFlag(environment, "spring.flyway.baseline-on-migrate", false, false, problems);
+        requireFlag(environment, "spring.flyway.clean-disabled", true, true, problems);
+    }
+
+    private static void requireFlag(ConfigurableEnvironment environment, String key, boolean bootDefault,
+                                    boolean required, List<String> problems) {
+        Boolean value;
+        try {
+            value = environment.getProperty(key, Boolean.class, bootDefault);
+        } catch (RuntimeException e) {   // "ture" 같은 오타: 부트도 바인딩에서 실패하지만 여기서 이유를 같이 모아 보여 준다
+            problems.add("운영은 " + key + "=" + required + " 여야 합니다 (현재 값을 true/false 로 읽을 수 없음: "
+                    + environment.getProperty(key) + ")");
+            return;
+        }
+        if (value != required) {
+            problems.add("운영은 " + key + "=" + required + " 여야 합니다 (현재: " + value + ")");
+        }
     }
 
     /**

@@ -25,32 +25,10 @@
 --         active 는 관리자가 토글하는 값이므로 덮어쓰지 않는다.
 -- =====================================================================
 
--- 0) 정책 변경 정리 — 광역시 소속 자치군(기장/달성/군위/강화/옹진/울주) 제거.
---    "광역시는 시 단위까지" 로 정책이 바뀌어 더는 선택지로 제공하지 않는다.
---    구 시드로 이미 적재된 DB 를 정리하기 위한 일회성 문장이다. 모든 DB 가 한 번씩
---    기동을 마치면 이 블록은 통째로 지워도 된다.
---
---    조건 없이 지운다. 회사가 참조 중이면 FK 위반으로 기동이 실패하는데, 그게 의도다 —
---    조건부로 건너뛰면 표기 컬럼이 NULL 인 행이 조용히 남아 그 회사의 지역 배지가
---    null 로 나간다. 폐지 대상을 누가 쓰고 있다면 조용히 넘기지 말고 즉시 드러나야 한다.
-DELETE FROM domestic_region
- WHERE code IN ('2671000000', '2771000000', '2772000000', '2871000000', '2872000000', '3171000000');
-
--- 0-2) 스키마 정리 — level CHECK 제약을 RegionLevel 현재 값과 맞춘다.
---    ddl-auto=update 는 기존 테이블의 CHECK 제약을 건드리지 않는다. 그래서 RegionLevel 에 값을
---    추가하기 전에 만들어진 DB 에는 옛 값만 허용하는 제약이 그대로 남고, 새 level 행 삽입이 제약
---    위반으로 실패한다 → ReferenceDataSeeder 가 예외를 던져 기동 자체가 중단된다.
---    새로 만든 DB 는 Hibernate 가 네 값으로 만들어 주므로 영향이 없다.
---
---    제약 이름은 Hibernate 생성 규칙(<table>_<column>_check)이라 고정이다. DROP IF EXISTS 후 ADD 를
---    쌍으로 두어 매 기동 멱등하게 만든다(172행짜리 마스터라 재검증 비용은 무시할 수준).
---    RegionLevel 에 값이 늘 때마다 여기도 함께 고쳐야 한다 — 이 블록이 계속 필요한 이유다.
---    길이도 같은 이유로 여기서 맞춘다 — ddl-auto=update 는 기존 컬럼을 넓혀주지 않아, 옛 DB 는
---    varchar(10) 인 채로 남고 REGION_GROUP(12자) 삽입이 "value too long" 으로 실패한다.
-ALTER TABLE domestic_region DROP CONSTRAINT IF EXISTS domestic_region_level_check;
-ALTER TABLE domestic_region ALTER COLUMN level TYPE varchar(20);
-ALTER TABLE domestic_region ADD CONSTRAINT domestic_region_level_check
-  CHECK (level IN ('NATION', 'REGION_GROUP', 'SIDO', 'SIGUNGU'));
+-- 이 파일은 데이터만 넣는다. 스키마(level 의 CHECK 제약·컬럼 길이 등)는 Flyway 마이그레이션이 소유한다.
+-- RegionLevel 에 값이 늘면 이 파일이 아니라 새 마이그레이션(V2__...sql)에서 domestic_region_level_check 를 바꾼다.
+-- (예전엔 ddl-auto=update 가 기존 CHECK·길이를 고치지 않아 여기서 매 기동 DROP/ADD 했고, 폐지된 광역시 자치군
+--  6개를 지우는 일회성 DELETE 도 있었다. 새 DB 는 V1 이 네 값·varchar(20) 으로 만들고, 폐지 코드는 아래 INSERT 에 없다.)
 
 -- 1) 시도 (부모 없음) — 자식보다 먼저 삽입
 INSERT INTO domestic_region (code, name, short_name, display_name, level, parent_code) VALUES

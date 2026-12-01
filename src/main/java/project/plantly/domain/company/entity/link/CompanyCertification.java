@@ -23,8 +23,8 @@ import java.time.LocalDateTime;
 // 유일성 제약이 여기 없는 이유 — 인증은 다른 링크와 달리 (company_id, certification_id) 만으로 유일하지 않다.
 // '기타'(ETC) 마스터는 시드에 없는 인증을 회사가 직접 적어 넣는 앵커라, 같은 마스터에 custom_name 만
 // 다른 링크가 여러 건 붙는다. 그래서 유일성이 두 갈래로 갈리고(일반 = 마스터당 1건, 기타 = 이름당 1건)
-// JPA 로 표현할 수 없는 **부분** 유니크 인덱스가 된다 → {@link project.plantly.global.config.CompanyCertificationIndexInitializer}
-// 가 소유한다(사업자번호 부분 인덱스와 같은 처방).
+// JPA 로 표현할 수 없는 **부분** 유니크 인덱스가 된다 → Flyway 마이그레이션(V1__init_schema 의
+// ux_company_certification_master / _custom)이 소유한다(사업자번호 부분 인덱스와 같은 처방).
 @Table(indexes = @Index(name = "idx_company_cert_facet", columnList = "certification_id, company_id"))
 public class CompanyCertification {
 

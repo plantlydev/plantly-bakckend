@@ -38,7 +38,7 @@ public class Company {
 
     // 사업자번호. 초안 단계 회사는 미입력 가능하므로 nullable.
     // UNIQUE 는 컬럼 제약(삭제 행 포함 전체)이 아니라 활성(deleted=false) 행끼리만 강제하는 부분 유니크 인덱스로 건다.
-    // (soft delete 된 회사의 사업자번호는 재사용 가능해야 하므로 전체 UNIQUE 를 걸지 않는다 — CompanyBusinessNumberIndexInitializer)
+    // (soft delete 된 회사의 사업자번호는 재사용 가능해야 하므로 전체 UNIQUE 를 걸지 않는다 — V1__init_schema 의 ux_company_business_number_active)
     @Column
     private String businessNumber;
 
