@@ -1,0 +1,2 @@
+org.springframework.boot.env.EnvironmentPostProcessor=\
+project.plantly.global.config.ProdSettingsGuard
