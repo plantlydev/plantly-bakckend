@@ -94,6 +94,12 @@ public class SecurityConfig {
                         .csrfTokenRepository(csrfTokenRepository())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
 
+                // HSTS 는 TLS 를 끝내는 Caddy 가 정한다(deploy/Caddyfile, 정책·이유는 deploy/README 'HSTS').
+                // 운영은 전달 헤더(X-Forwarded-Proto)로 요청을 https 로 보므로 Spring Security 가 기본값
+                // (max-age 1년 + includeSubDomains)을 따로 붙인다 — 정책이 둘이 되고 헤더가 겹친다. 여기서는 HSTS 만 끈다.
+                // 나머지 기본 보안 헤더(X-Content-Type-Options·X-Frame-Options·Cache-Control 등)는 그대로다.
+                .headers(headers -> headers.httpStrictTransportSecurity(hsts -> hsts.disable()))
+
                 // AuthenticationManager 를 HttpSecurity 에 명시하지 않는다. 명시하면 각 설정(oauth2Login 등)이
                 // http.authenticationProvider(...) 로 등록하는 provider 가 무시된다(HttpSecurity.beforeConfigure).
                 // 커스텀 로그인(AuthService)은 아래 authenticationManager() 빈을 직접 주입받아 쓴다.
