@@ -157,11 +157,36 @@ sudo bash scripts/deploy.sh
 ## 운영 메모
 
 - **비밀값**: `/etc/plantly/backend.env` 는 root 600, 직접 고치지 않는다(다음 배포에 SSM 값으로 덮인다). 스크립트는 값을 출력하지 않는다 — 디버깅할 때도 `bash -x` 로 돌리지 않는다.
-- **Caddyfile 을 바꿨으면**: 올린 뒤 `docker compose -f compose.prod.yml restart proxy`.
+- **Caddyfile 을 바꿨으면**: 올린 뒤 `docker compose -f compose.prod.yml restart proxy`. HSTS 정책은 아래 'HSTS' 절.
 - **인증서**: `caddy_data` 볼륨에 있다. 볼륨을 지우면 재발급을 받는데 Let's Encrypt 발급 횟수 한도에 걸릴 수 있다.
 - **업로드 파일**: `uploads` 볼륨(EBS). S3 전환 전까지 백업은 EBS 스냅샷뿐이다. 컨테이너를 다시 만들거나 재부팅해도 남는다(실측).
 - **로그**: 컨테이너마다 json-file 10MB × 5개로 회전. 접근 로그에서 인가 코드·state(요청 주소·Referer·응답 Location)는 지운다. Cookie·Set-Cookie 는 Caddy 가 REDACTED 로 가린다.
 - **클라이언트 IP 위조 방어**는 네 가지가 함께 성립해야 한다: Caddy 가 외부 X-Forwarded-* 를 다시 씀(`trusted_proxies` 를 두지 않음) · Next 가 헤더를 그대로 전달 · 백엔드 internal-proxies = compose 서브넷 · **front·backend 에 ports 를 열지 않음**. 같은 서브넷 안(호스트 셸 포함)에서 백엔드로 직접 보낸 헤더는 믿는다.
+
+---
+
+## HSTS
+
+**현재 정책 (2026-12-05 결정, 초기 운영 단계)**: `Strict-Transport-Security: max-age=86400`
+— 1일, `includeSubDomains` 없음, `preload` 없음.
+
+**어디서**: TLS 를 끝내는 Caddy(`Caddyfile` 의 `header` 블록) 한 곳. 백엔드는 Spring Security 의 HSTS 생성만 끄고
+(`SecurityConfig`), 다른 보안 헤더(X-Content-Type-Options·X-Frame-Options 등)는 Spring 기본값 그대로다.
+페이지(front)와 API(backend) 응답 모두 Caddy 를 거치므로 같은 헤더 하나가 붙는다(실측: 중복 없음).
+
+**왜 보수적으로 시작하나**
+- HSTS 는 브라우저가 `max-age` 동안 기억해 되돌릴 수 없다. 운영 초기에 인증서·도메인 설정을 바꿀 일이 생기면
+  긴 값은 그 기간 내내 접속을 막는다. 1일이면 하루 안에 풀린다.
+- `includeSubDomains` 는 12/21 루트 도메인(plantly.co.kr) 전환 뒤 **모든 서브도메인**에 HTTPS 를 강제한다.
+  아직 HTTPS 가 없는 서브도메인이 있는지 확인되지 않았다.
+- Spring 이 원래 붙이던 기본값(1년 + includeSubDomains)은 이 결정 없이 들어온 값이라 끈다
+  (전달 헤더 처리 이후 요청이 https 로 보이면서 생겼다).
+
+**재검토 (정식 출시 후 운영이 안정되면)**
+- `max-age` 를 늘린다(예: 1주 → 1개월 → 1년 단계적으로).
+- `includeSubDomains`: plantly.co.kr 의 모든 서브도메인(메일·기타 서비스 포함)이 HTTPS 로만 쓰이는지 확인한 뒤.
+- `preload`: 1년 + includeSubDomains 가 전제이고, 등록 후 빼기 어렵다 — 필요할 때만.
+- 바꿀 곳은 `Caddyfile` 한 곳뿐이다. 올린 뒤 `docker compose -f compose.prod.yml restart proxy`.
 
 ---
 

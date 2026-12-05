@@ -17,6 +17,13 @@ beta.plantly.co.kr {
 	encode zstd gzip
 	reverse_proxy front:3000
 
+	# HSTS 는 여기서만 정한다(백엔드 SecurityConfig 는 HSTS 를 끈다). 초기 운영 정책: 1일, includeSubDomains·preload 없음.
+	# 이유와 재검토 조건은 README 'HSTS'. defer: 응답을 쓰는 시점에 덮어써서 위쪽이 같은 헤더를 보내도 하나만 나간다.
+	header {
+		Strict-Transport-Security "max-age=86400"
+		defer
+	}
+
 	# 접근 로그(stdout → Docker json-file, compose 에서 회전).
 	# 소셜 로그인의 인가 코드·state 는 남기지 않는다(실측으로 확인한 노출 지점 세 곳):
 	#   - 요청 주소: 콜백 /login/oauth2/code/{제공자}?code=…&state=…
