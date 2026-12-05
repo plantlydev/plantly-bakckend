@@ -1,0 +1,36 @@
+# 운영 Caddy. TLS 종료(beta.plantly.co.kr 인증서 자동 발급·갱신, http → https 리다이렉트는 기본 동작)와 front 로의 프록시.
+#
+# trusted_proxies 를 두지 않는다 — 이 기본 동작에서 Caddy 는 외부가 보낸 X-Forwarded-For·Proto·Host 를 버리고
+# 실제 접속 정보로 다시 쓴다. 감사 로그 IP 위조 방어의 첫 단계다(백엔드 application-prod.properties 의 클라이언트 IP 블록).
+
+{
+	# 인증서 만료·발급 문제 알림을 받을 주소(회사 관리 메일). compose 가 .env 의 ACME_EMAIL 을 넘긴다.
+	email {$ACME_EMAIL}
+
+	servers {
+		# HTTP/3(UDP 443)은 열지 않으므로 광고하지 않는다.
+		protocols h1 h2
+	}
+}
+
+beta.plantly.co.kr {
+	encode zstd gzip
+	reverse_proxy front:3000
+
+	# 접근 로그(stdout → Docker json-file, compose 에서 회전).
+	# 소셜 로그인의 인가 코드·state 는 남기지 않는다(실측으로 확인한 노출 지점 세 곳):
+	#   - 요청 주소: 콜백 /login/oauth2/code/{제공자}?code=…&state=…
+	#   - Referer: 제공자 화면 주소가 실릴 수 있다 → 통째로 뺀다
+	#   - 응답 Location: 로그인 시작의 302 가 제공자 주소(state 포함)를 담는다 → 통째로 뺀다
+	# Cookie·Set-Cookie 는 Caddy 가 기본으로 REDACTED 로 가린다(실측).
+	log {
+		format filter {
+			request>uri query {
+				delete code
+				delete state
+			}
+			request>headers>Referer delete
+			resp_headers>Location delete
+		}
+	}
+}
