@@ -1,0 +1,103 @@
+# 운영 compose. EC2 의 /opt/plantly 에서 scripts/deploy.sh 가 띄운다(직접 실행할 때도 이 폴더에서).
+#   필요: Docker Compose 2.30.0 이상(env_file 의 format: raw)
+#   같은 폴더의 .env(비밀값 아님): ECR_REGISTRY, BACKEND_TAG, FRONT_TAG, ACME_EMAIL, (선택) *_MEM
+#   비밀값: /etc/plantly/backend.env — scripts/fetch-env.sh 가 SSM 에서 만든다. 커밋하지 않는다.
+#
+# 요청 경로: 브라우저 →(80/443)→ proxy(Caddy, TLS) → front(Next :3000, rewrites) → backend(Spring :8080) → RDS
+# 외부에 여는 포트는 proxy 의 80·443 뿐이다. front·backend 에 ports 를 추가하지 않는다 — 열리면 X-Forwarded-For 를
+# 직접 써서 보낼 수 있어 감사 로그 IP 위조 방어가 깨진다(application-prod.properties 의 클라이언트 IP 블록).
+#
+# 메모리 기본값은 t3.medium(4GiB) 기준: backend 2g + front 512m + proxy 256m = 2.75GiB, 나머지 약 1.2GiB 는 OS·Docker 몫.
+# t3.small(2GiB)이면 .env 에 BACKEND_MEM=1g, FRONT_MEM=384m, PROXY_MEM=128m (README).
+#
+# 주의: healthcheck 가 unhealthy 가 되어도 Docker 는 컨테이너를 재시작하지 않는다(restart 는 프로세스가 끝났을 때만).
+
+name: plantly
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  proxy:
+    image: caddy:2.11
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL 이 .env 에 없습니다}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 인증서·ACME 계정. 잃으면 재발급을 받는데, Let's Encrypt 발급 횟수 한도에 걸릴 수 있다.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - front
+    mem_limit: ${PROXY_MEM:-256m}
+    restart: unless-stopped
+    logging: *logging
+
+  front:
+    image: ${ECR_REGISTRY:?ECR_REGISTRY 가 .env 에 없습니다}/plantly-front:${FRONT_TAG:?FRONT_TAG 가 .env 에 없습니다}
+    # ports 없음(위 주석). HOSTNAME·PORT 는 이미지 값(0.0.0.0·3000)을 쓴다 — 여기서 다시 설정하지 않는다.
+    # backend 에 depends_on 을 걸지 않는다. rewrites 는 요청이 올 때만 백엔드를 부르므로 백엔드 재시작 중에도 화면은 뜬다.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: ${FRONT_MEM:-512m}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    image: ${ECR_REGISTRY:?ECR_REGISTRY 가 .env 에 없습니다}/plantly-backend:${BACKEND_TAG:?BACKEND_TAG 가 .env 에 없습니다}
+    # ports 없음(위 주석).
+    environment:
+      # 이미지 ENTRYPOINT 는 prod 가 없으면 뜨지 않는다. 비밀값 파일이 아니라 여기에 둬서 눈에 보이게 한다.
+      SPRING_PROFILES_ACTIVE: prod
+    env_file:
+      - path: /etc/plantly/backend.env
+        # 값을 그대로 넘긴다 — 비밀번호의 $·따옴표·# 를 compose 가 해석하지 않는다(Compose 2.30.0+).
+        format: raw
+    volumes:
+      # 업로드 파일(로컬 디스크 저장소, S3 전환 전까지). 컨테이너를 다시 만들어도 남는다.
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/v1/meta/options"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Flyway 마이그레이션 + 부팅. t3 는 개발 PC 보다 느리다.
+      start_period: 90s
+    # Spring graceful shutdown 의 기본 대기(30s)보다 길게 — 처리 중인 요청을 마치고 내려가게 한다.
+    stop_grace_period: 40s
+    # 이미지의 JAVA_OPTS(-XX:MaxRAMPercentage=70)는 이 한도를 기준으로 힙을 잡는다. 한도가 없으면 호스트 메모리 기준이 된다.
+    mem_limit: ${BACKEND_MEM:-2g}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:
+  uploads:
+
+networks:
+  default:
+    ipam:
+      config:
+        # 백엔드 application-prod.properties 의 server.tomcat.remoteip.internal-proxies(172.30.0.0/24)와 한 쌍이다.
+        # 바꾸면 그쪽도 바꾼다 — 어긋나면 감사 로그 IP 가 Next 컨테이너 주소로 기록된다.
+        # VPC CIDR 과 겹치면 안 된다(겹치면 RDS 로 가는 경로가 깨진다). AWS 기본 VPC 는 172.31.0.0/16 이라 겹치지 않는다.
+        - subnet: 172.30.0.0/24

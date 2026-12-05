@@ -1,3 +1,7 @@
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+
+# 배포 파일은 EC2(Linux)에서 쓰므로 LF 로 고정한다(셸 스크립트가 CRLF 면 줄 끝의 CR 때문에 명령을 찾지 못한다)
+*.sh text eol=lf
+/deploy/** text eol=lf
