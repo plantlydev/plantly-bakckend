@@ -38,9 +38,10 @@ class ProdForwardedHeadersSettingsTest {
         assertThat(prod().getProperty("server.forward-headers-strategy")).isEqualTo("native");
     }
 
-    @ParameterizedTest(name = "{0} 은 신뢰한다(Docker 브리지 대역)")
-    @ValueSource(strings = {"172.16.0.1", "172.18.0.4", "172.30.0.4", "172.31.255.254"})
-    void trustsDockerBridgeRange(String address) throws IOException {
+    // 운영 compose 네트워크(deploy/compose.prod.yml networks.default.ipam: 172.30.0.0/24)와 같은 대역이어야 한다.
+    @ParameterizedTest(name = "{0} 은 신뢰한다(운영 compose 네트워크 172.30.0.0/24)")
+    @ValueSource(strings = {"172.30.0.1", "172.30.0.4", "172.30.0.254"})
+    void trustsComposeNetwork(String address) throws IOException {
         assertThat(internalProxies().matcher(address).matches()).isTrue();
     }
 
@@ -49,9 +50,11 @@ class ProdForwardedHeadersSettingsTest {
             "10.0.0.5",        // 같은 VPC 의 다른 호스트 — Tomcat 기본값이면 신뢰된다
             "192.168.0.10",
             "127.0.0.1",
-            "172.15.0.1",      // 172.16.0.0/12 바로 아래
-            "172.32.0.1",      // 172.16.0.0/12 바로 위
+            "172.17.0.2",      // Docker 기본 bridge 등 다른 Docker 네트워크
+            "172.30.1.4",      // /24 바로 밖
+            "172.31.0.10",     // AWS 기본 VPC 대역
             "203.0.113.7",
+            "172.30.0.4.5",    // 끝까지 맞아야 한다
             "172x30x0x4",      // 이스케이프가 빠져 '.' 가 아무 문자에 맞으면 신뢰된다
     })
     void doesNotTrustOtherAddresses(String address) throws IOException {
